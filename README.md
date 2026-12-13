@@ -10,7 +10,7 @@ A digital SAT practice platform built with React and webpack, ready to deploy on
 - **Mistakes flow**: shows only your mistakes, with the correct answer hidden. You get a second chance to answer, then a check step, then explanations.
 - **Strengths & weaknesses**: radar charts per section, accuracy bars for every skill, and one-click drills for weak skills.
 - **Question bank**: 26 official SAT skills across 8 domains, with 120 questions per skill (3,120 total). Filter by section, domain, skill, difficulty, form, source, and status.
-- **AI tutor**: paste, drop, or attach a screenshot of a question. Modes: *Explain step by step*, *Hints only*, *Check my answer*, *Similar practice*. Runs on free models from Gemini, Groq or OpenRouter, and falls back to another provider if one fails.
+- **AI tutor**: paste, drop, or attach a screenshot of a question. Modes: *Explain step by step*, *Hints only*, *Check my answer*, *Similar practice*. Runs on free models from Gemini, Groq, OpenRouter or NVIDIA NIM, and falls back to another provider if one fails.
 - **Light / dark theme** switch in the sidebar (it follows the system theme until you choose one), with a layout for phones and tablets: an icon rail, a bottom tab bar, and a More sheet.
 - **English / Russian** language switch in the sidebar, the phone top bar, and Settings. SAT questions stay in English, as on the real test.
 
@@ -35,8 +35,9 @@ npm run dev                    # http://localhost:5173
 | Google Gemini | `GEMINI_API_KEY` | `gemini-flash-latest` | https://aistudio.google.com/apikey |
 | Groq | `GROQ_API_KEY` | `qwen/qwen3.6-27b` (vision) | https://console.groq.com/keys |
 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` (auto-picks a free model) | https://openrouter.ai/keys |
+| NVIDIA NIM | `NVIDIA_API_KEY` | `nvidia/nemotron-3.5-super-vl-120b-a12b` (vision) | https://build.nvidia.com (profile → API Keys) |
 
-Set more than one key so the tutor can fall back when a provider hits its free-tier rate limit. Students can pick the model in the tutor page. Free model IDs change over time; override them with `GEMINI_MODEL`, `GROQ_MODEL` or `OPENROUTER_MODEL`. The tutor's teaching instructions are in `api/tutor.js` (`BASE_PROMPT`).
+Set more than one key so the tutor can fall back when a provider hits its free-tier rate limit. Students can pick the model in the tutor page. Free model IDs change over time; override them with `GEMINI_MODEL`, `GROQ_MODEL`, `OPENROUTER_MODEL` or `NVIDIA_MODEL`. The tutor's teaching instructions are in `api/tutor.js` (`BASE_PROMPT`).
 
 ## Adding your own questions
 

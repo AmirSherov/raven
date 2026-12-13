@@ -41,7 +41,7 @@ const STARTERS = [
   'Make me a 4-week study plan to go from 1200 to 1400.',
 ];
 
-const PROVIDER_NAMES = { gemini: 'Gemini', groq: 'Groq', openrouter: 'OpenRouter' };
+const PROVIDER_NAMES = { gemini: 'Gemini', groq: 'Groq', openrouter: 'OpenRouter', nvidia: 'NVIDIA' };
 
 export default function Tutor() {
   const t = useT();
@@ -90,7 +90,7 @@ export default function Tutor() {
         body: JSON.stringify({ messages: msgs, provider, mode, lang: t.lang }),
       });
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data.error === 'NO_PROVIDER' ? t('The AI tutor is not set up yet: add a free GEMINI_API_KEY, GROQ_API_KEY or OPENROUTER_API_KEY (see README).') : (data.error || t('Request failed ({n})', { n: r.status })));
+      if (!r.ok) throw new Error(data.error === 'NO_PROVIDER' ? t('The AI tutor is not set up yet: add a free GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY or NVIDIA_API_KEY (see README).') : (data.error || t('Request failed ({n})', { n: r.status })));
       addTutorMessage({ role: 'model', text: data.text, provider: data.provider });
     } catch (e) {
       setError(e.message);
@@ -128,7 +128,7 @@ export default function Tutor() {
             <div className="empty">
               <h3>{t('How can I help you study?')}</h3>
               <p>{t('Paste (Ctrl+V), drop, or attach a screenshot. Or start with one of these:')}</p>
-              {noProviders && <p style={{ color: 'var(--bad)' }}>{t('The AI tutor is not set up yet: add a free GEMINI_API_KEY, GROQ_API_KEY or OPENROUTER_API_KEY (see README).')}</p>}
+              {noProviders && <p style={{ color: 'var(--bad)' }}>{t('The AI tutor is not set up yet: add a free GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY or NVIDIA_API_KEY (see README).')}</p>}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 14 }}>
                 {STARTERS.map((s) => <button key={s} className="btn btn-ghost btn-sm" style={{ whiteSpace: 'normal', minHeight: 36, padding: '6px 14px' }} onClick={() => send(t(s))}>{t(s)}</button>)}
               </div>

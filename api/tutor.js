@@ -3,13 +3,15 @@
 //   GEMINI_API_KEY      Google AI Studio  (default model: gemini-flash-latest)       https://aistudio.google.com/apikey
 //   GROQ_API_KEY        GroqCloud         (default model: qwen/qwen3.6-27b, vision)   https://console.groq.com/keys
 //   OPENROUTER_API_KEY  OpenRouter        (default model: openrouter/free router)    https://openrouter.ai/keys
-// Override models with GEMINI_MODEL, GROQ_MODEL, OPENROUTER_MODEL.
+//   NVIDIA_API_KEY      NVIDIA NIM (build.nvidia.com, free nvapi- key; default: Nemotron 3.5 Super VL, vision)
+// Override models with GEMINI_MODEL, GROQ_MODEL, OPENROUTER_MODEL, NVIDIA_MODEL (NVIDIA_TEXT_MODEL is the text-only backup).
 // If the chosen provider fails (rate limit, outage), the next configured one is tried automatically.
 
 const PROVIDERS = [
   { id: 'gemini', name: 'Google Gemini', key: 'GEMINI_API_KEY', modelEnv: 'GEMINI_MODEL', model: 'gemini-flash-latest' },
   { id: 'groq', name: 'Groq', key: 'GROQ_API_KEY', modelEnv: 'GROQ_MODEL', model: 'qwen/qwen3.6-27b' },
   { id: 'openrouter', name: 'OpenRouter (free models)', key: 'OPENROUTER_API_KEY', modelEnv: 'OPENROUTER_MODEL', model: 'openrouter/free' },
+  { id: 'nvidia', name: 'NVIDIA NIM', key: 'NVIDIA_API_KEY', modelEnv: 'NVIDIA_MODEL', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b' },
 ];
 
 const configured = () => PROVIDERS.filter((p) => process.env[p.key]).map((p) => ({ ...p, model: process.env[p.modelEnv] || p.model }));
@@ -77,9 +79,27 @@ async function callGemini(p, system, messages) {
   return (data.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('').trim();
 }
 
-// Groq and OpenRouter both speak the OpenAI chat-completions format.
+// Groq, OpenRouter and NVIDIA NIM all speak the OpenAI chat-completions format.
+const ENDPOINTS = {
+  groq: 'https://api.groq.com/openai/v1/chat/completions',
+  openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+  nvidia: 'https://integrate.api.nvidia.com/v1/chat/completions',
+};
+
+// NVIDIA's free catalog changes; if the vision model is unavailable, retry text-only questions on a dependable text model.
+async function callNvidia(p, system, messages) {
+  try {
+    return await callOpenAICompatible(p, system, messages);
+  } catch (e) {
+    const backup = process.env.NVIDIA_TEXT_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b';
+    const hasImage = messages.some((m) => m.img);
+    if (hasImage || backup === p.model || e.status === 401 || e.status === 403) throw e;
+    return callOpenAICompatible({ ...p, model: backup }, system, messages);
+  }
+}
+
 async function callOpenAICompatible(p, system, messages) {
-  const url = p.id === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://openrouter.ai/api/v1/chat/completions';
+  const url = ENDPOINTS[p.id];
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env[p.key]}` };
   if (p.id === 'openrouter') { headers['HTTP-Referer'] = 'https://raven-sat.vercel.app'; headers['X-Title'] = 'Raven SAT'; }
   const body = {
@@ -128,7 +148,7 @@ module.exports = async function handler(req, res) {
   const errors = [];
   for (const p of order) {
     try {
-      const text = p.id === 'gemini' ? await callGemini(p, system, clean) : await callOpenAICompatible(p, system, clean);
+      const text = p.id === 'gemini' ? await callGemini(p, system, clean) : p.id === 'nvidia' ? await callNvidia(p, system, clean) : await callOpenAICompatible(p, system, clean);
       if (text) return send(200, { text, provider: p.id, model: p.model });
       errors.push(`${p.name}: empty answer`);
     } catch (e) {

@@ -327,7 +327,7 @@ export default {
   'What is the fastest way to approach Command of Evidence questions?': 'Как быстрее всего решать вопросы Command of Evidence?',
   'Make me a 4-week study plan to go from 1200 to 1400.': 'Составь план на 4 недели, чтобы подняться с 1200 до 1400.',
   'Please solve and explain the SAT question in this screenshot.': 'Пожалуйста, реши и объясни вопрос SAT на этом скриншоте.',
-  'The AI tutor is not set up yet: add a free GEMINI_API_KEY, GROQ_API_KEY or OPENROUTER_API_KEY (see README).': 'ИИ-репетитор ещё не настроен: добавь бесплатный GEMINI_API_KEY, GROQ_API_KEY или OPENROUTER_API_KEY (см. README).',
+  'The AI tutor is not set up yet: add a free GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY or NVIDIA_API_KEY (see README).': 'ИИ-репетитор ещё не настроен: добавь бесплатный GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY или NVIDIA_API_KEY (см. README).',
   'Request failed ({n})': 'Ошибка запроса ({n})',
   'Could not read that image.': 'Не удалось прочитать изображение.',
   'Attached question': 'Прикреплённый вопрос',
