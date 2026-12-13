@@ -1,14 +1,16 @@
 import { skillIndex, domainIndex, SOURCES } from '../data/taxonomy';
+import { useT } from '../i18n';
 
 export function QuestionMeta({ q }) {
+  const t = useT();
   const src = SOURCES.find((s) => s.id === q.source);
   return (
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-      <span className={`chip ${q.difficulty}`}>{q.difficulty[0].toUpperCase() + q.difficulty.slice(1)}</span>
-      <span className="chip">{skillIndex[q.skill]?.name}</span>
-      <span className="chip">{domainIndex[q.domain]?.name}</span>
-      <span className="chip">{q.region === 'US' ? 'US form' : 'Asian form'}</span>
-      {src && <span className="chip gold">{src.name}</span>}
+      <span className={`chip ${q.difficulty}`}>{t(q.difficulty[0].toUpperCase() + q.difficulty.slice(1))}</span>
+      <span className="chip">{t(skillIndex[q.skill]?.name)}</span>
+      <span className="chip hide-sm">{t(domainIndex[q.domain]?.name)}</span>
+      <span className="chip">{t(q.region === 'US' ? 'US form' : 'Asian form')}</span>
+      {src && <span className="chip gold">{t(src.name)}</span>}
     </div>
   );
 }
@@ -32,10 +34,12 @@ function escapeExceptU(s) {
 
 export function DataTable({ table }) {
   return (
-    <table className="table">
-      <thead><tr>{table.headers.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
-      <tbody>{table.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
-    </table>
+    <div className="table-wrap">
+      <table className="table">
+        <thead><tr>{table.headers.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+        <tbody>{table.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
   );
 }
 
@@ -44,17 +48,18 @@ export function DataTable({ table }) {
  * state per choice: 'selected' | 'correct' | 'wrong' | 'struck' | disabled
  */
 export function Choices({ q, value, onChange, reveal = false, locked = false, struck = [], onStrike, blocked = [] }) {
+  const t = useT();
   if (q.type === 'spr') {
     const ok = reveal ? isSprCorrect(q, value) : null;
     return (
       <div>
         <input
           className="input" style={{ width: 220, fontSize: 18, borderColor: reveal ? (ok ? 'var(--good)' : 'var(--bad)') : undefined }}
-          placeholder="Enter your answer" value={value ?? ''} disabled={locked}
+          placeholder={t('Enter your answer')} inputMode="decimal" value={value ?? ''} disabled={locked}
           onChange={(e) => onChange(e.target.value.replace(/[^0-9./\-−]/g, '').slice(0, 7))}
         />
-        <p className="muted" style={{ fontSize: 13, color: 'var(--text-2)', marginTop: 8 }}>Student-produced response. Fractions like 3/4 and decimals are accepted.</p>
-        {blocked.length > 0 && <p style={{ fontSize: 13, color: 'var(--bad)' }}>Your previous answer: {blocked.join(', ')}</p>}
+        <p className="muted" style={{ fontSize: 13, color: 'var(--text-2)', marginTop: 8 }}>{t('Student-produced response. Fractions like 3/4 and decimals are accepted.')}</p>
+        {blocked.length > 0 && <p style={{ fontSize: 13, color: 'var(--bad)' }}>{t('Your previous answer: {a}', { a: blocked.join(', ') })}</p>}
       </div>
     );
   }
@@ -77,7 +82,7 @@ export function Choices({ q, value, onChange, reveal = false, locked = false, st
               <span className="ctext">{c}</span>
             </button>
             {onStrike && !locked && (
-              <button className="icon-btn" style={{ alignSelf: 'center', width: 32, height: 32, marginBottom: 10 }} title="Eliminate choice" onClick={() => onStrike(i)}>
+              <button className="icon-btn" style={{ alignSelf: 'center', width: 32, height: 32, marginBottom: 10 }} title={t('Eliminate choice')} onClick={() => onStrike(i)}>
                 <span style={{ textDecoration: 'line-through', fontSize: 12, fontWeight: 700 }}>{String.fromCharCode(65 + i)}</span>
               </button>
             )}
@@ -98,11 +103,12 @@ function isSprCorrect(q, v) {
 }
 
 export function Explanation({ q, onAskTutor }) {
+  const t = useT();
   return (
     <div className="explain">
-      <h4>Correct answer: {q.type === 'spr' ? q.answer : String.fromCharCode(65 + q.answer)}</h4>
+      <h4>{t('Correct answer: {a}', { a: q.type === 'spr' ? q.answer : String.fromCharCode(65 + q.answer) })}</h4>
       <div style={{ color: 'var(--text)', fontSize: 15 }}>{q.explanation}</div>
-      {onAskTutor && <button className="link-btn" style={{ marginTop: 10 }} onClick={onAskTutor}>Ask the AI tutor about this →</button>}
+      {onAskTutor && <button className="link-btn" style={{ marginTop: 10 }} onClick={onAskTutor}>{t('Ask the AI tutor about this →')}</button>}
     </div>
   );
 }

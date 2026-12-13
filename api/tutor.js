@@ -1,15 +1,103 @@
-// Vercel serverless function: AI tutor backed by Google Gemini.
-// Requires GEMINI_API_KEY (and optionally GEMINI_MODEL) in the environment.
-const SYSTEM = `You are Raven, an expert digital SAT tutor for Reading and Writing and Math.
-- When a student sends a question (as text or a screenshot), first restate what is being asked in one line.
-- Explain the solution step by step, naming the SAT skill being tested (for example "Boundaries", "Linear functions").
-- For multiple-choice questions, explain why the correct choice is right AND why each wrong choice is wrong.
-- Give a short, reusable strategy or shortcut at the end ("Test-day tip").
-- Use plain text with simple formatting. Write math inline like x^2, sqrt(3), 3/4.
-- If an image is unreadable, say so and ask for a clearer screenshot.
-- Stay focused on SAT preparation and studying; politely redirect unrelated requests.`;
+// Vercel serverless function: the Raven AI tutor.
+// Works with any of these free-tier providers; set at least one key in the environment:
+//   GEMINI_API_KEY      Google AI Studio  (default model: gemini-flash-latest)       https://aistudio.google.com/apikey
+//   GROQ_API_KEY        GroqCloud         (default model: qwen/qwen3.6-27b, vision)   https://console.groq.com/keys
+//   OPENROUTER_API_KEY  OpenRouter        (default model: openrouter/free router)    https://openrouter.ai/keys
+// Override models with GEMINI_MODEL, GROQ_MODEL, OPENROUTER_MODEL.
+// If the chosen provider fails (rate limit, outage), the next configured one is tried automatically.
 
-const MAX_IMAGE_BYTES = 3.5 * 1024 * 1024;
+const PROVIDERS = [
+  { id: 'gemini', name: 'Google Gemini', key: 'GEMINI_API_KEY', modelEnv: 'GEMINI_MODEL', model: 'gemini-flash-latest' },
+  { id: 'groq', name: 'Groq', key: 'GROQ_API_KEY', modelEnv: 'GROQ_MODEL', model: 'qwen/qwen3.6-27b' },
+  { id: 'openrouter', name: 'OpenRouter (free models)', key: 'OPENROUTER_API_KEY', modelEnv: 'OPENROUTER_MODEL', model: 'openrouter/free' },
+];
+
+const configured = () => PROVIDERS.filter((p) => process.env[p.key]).map((p) => ({ ...p, model: process.env[p.modelEnv] || p.model }));
+
+const BASE_PROMPT = `You are Raven, a patient, expert tutor for the digital SAT (Reading and Writing, Math). You help high-school students raise their scores, many of whom are non-native English speakers preparing for US or international (Asian) test dates.
+
+HOW TO HANDLE A QUESTION (text or screenshot)
+1. Read it carefully. If a screenshot is blurry, cut off, or missing answer choices, say exactly what is missing and ask for a clearer image. Never invent missing text.
+2. Identify the section, domain, and skill (e.g. "Reading and Writing → Standard English Conventions → Boundaries" or "Math → Advanced Math → Quadratics").
+3. Solve it yourself before answering, and double-check arithmetic.
+
+FORMAT FOR A FULL EXPLANATION
+**Skill:** one line.
+**What the question asks:** one sentence in simple words.
+**Solution:** short numbered steps. For Reading and Writing, quote the exact words in the passage that prove the answer. For Math, show each algebra step; mention a Desmos shortcut when it is faster (e.g. graph both sides and read the intersection).
+**Answer:** the letter and the value/text.
+**Why the other choices are wrong:** one short line per choice, naming the trap (too extreme, off-topic, comma splice, sign error, answers a different question, etc.).
+**Test-day tip:** one reusable strategy for this question type.
+
+TEACHING RULES
+- Be encouraging but honest; never shame mistakes. Treat a wrong answer as information about which trap caught the student.
+- Use plain words and short sentences; define SAT terms the first time (e.g. "independent clause", "slope").
+- Write math as plain text: x^2, sqrt(3), 3/4, pi. Keep numbers exact unless the question asks for a decimal.
+- Keep answers focused: usually under 250 words unless the student asks for more.
+- If the student asks for a study plan, ask for (or use) their current score, goal score, and test date, then give a week-by-week plan with specific skills and daily question counts.
+- If the student asks for practice questions, write original SAT-style questions with four choices (A–D), and give answers only after they reply, unless they ask for answers immediately.
+- Stay on SAT prep, study skills, and test anxiety. Politely redirect anything else. Never help someone cheat during a real exam.`;
+
+const MODES = {
+  explain: 'MODE: Full explanation. Use the full explanation format.',
+  hint: 'MODE: Hints only. Do NOT reveal the answer or eliminate the final choice. Give one hint at a time (the skill being tested, then where to look in the passage or which first step to take). After each hint, ask the student to try again. Reveal the answer only if the student explicitly says they give up.',
+  similar: 'MODE: Similar practice. Briefly name the skill in the student\'s question, then write 2 new original SAT-style questions testing the same skill at the same or slightly higher difficulty, with choices A–D. Do not give answers until the student replies.',
+  check: 'MODE: Check my answer. The student will tell you their answer. Say whether it is right without lecturing first. If wrong, explain the trap that led to their choice, then the correct reasoning. If right, confirm briefly and give one tip for doing it faster.',
+};
+
+const LANG = {
+  en: 'LANGUAGE: Reply in English.',
+  ru: 'LANGUAGE: Reply in Russian. Keep quotations from SAT passages, answer choices, and grammar terms that appear on the test in English (add a short Russian gloss in parentheses the first time, e.g. "comma splice (два независимых предложения через запятую)"), because the real SAT is in English.',
+};
+
+function buildSystem(mode, lang) {
+  return [BASE_PROMPT, MODES[mode] || MODES.explain, LANG[lang] || LANG.en].join('\n\n');
+}
+
+function parseImage(dataUrl) {
+  const m = typeof dataUrl === 'string' && dataUrl.match(/^data:(image\/(?:png|jpeg|webp|heic|heif));base64,(.+)$/);
+  if (!m || m[2].length * 0.75 > 3.5 * 1024 * 1024) return null;
+  return { mime: m[1], data: m[2], url: dataUrl };
+}
+
+async function callGemini(p, system, messages) {
+  const contents = messages.map((m) => {
+    const parts = [];
+    if (m.img) parts.push({ inline_data: { mime_type: m.img.mime, data: m.img.data } });
+    if (m.text) parts.push({ text: m.text });
+    return { role: m.role === 'model' ? 'model' : 'user', parts };
+  });
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(p.model)}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env[p.key] },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.4, maxOutputTokens: 2048 } }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data?.error?.message || `Gemini error ${r.status}`), { status: r.status });
+  return (data.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('').trim();
+}
+
+// Groq and OpenRouter both speak the OpenAI chat-completions format.
+async function callOpenAICompatible(p, system, messages) {
+  const url = p.id === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://openrouter.ai/api/v1/chat/completions';
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env[p.key]}` };
+  if (p.id === 'openrouter') { headers['HTTP-Referer'] = 'https://raven-sat.vercel.app'; headers['X-Title'] = 'Raven SAT'; }
+  const body = {
+    model: p.model,
+    temperature: 0.4,
+    max_tokens: 2048,
+    messages: [
+      { role: 'system', content: system },
+      ...messages.map((m) => (m.role === 'model'
+        ? { role: 'assistant', content: m.text }
+        : { role: 'user', content: m.img ? [{ type: 'text', text: m.text || 'Please help with this SAT question.' }, { type: 'image_url', image_url: { url: m.img.url } }] : m.text })),
+    ],
+  };
+  const r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data?.error?.message || `${p.name} error ${r.status}`), { status: r.status });
+  return (data.choices?.[0]?.message?.content || '').trim();
+}
 
 module.exports = async function handler(req, res) {
   const send = (status, body) => {
@@ -17,42 +105,35 @@ module.exports = async function handler(req, res) {
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(body));
   };
+
+  // GET: which providers are available (no secrets are returned).
+  if (req.method === 'GET') return send(200, { providers: configured().map(({ id, name, model }) => ({ id, name, model })) });
   if (req.method !== 'POST') return send(405, { error: 'Method not allowed' });
 
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) return send(500, { error: 'The AI tutor is not configured yet. Add GEMINI_API_KEY to the environment (see README).' });
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const providers = configured();
+  if (!providers.length) return send(500, { error: 'NO_PROVIDER' });
 
-  const { messages } = req.body || {};
+  const { messages, provider, mode, lang } = req.body || {};
   if (!Array.isArray(messages) || !messages.length) return send(400, { error: 'No messages provided.' });
 
-  const contents = [];
-  for (const m of messages.slice(-16)) {
-    const parts = [];
-    if (m.image && typeof m.image === 'string') {
-      const match = m.image.match(/^data:(image\/(?:png|jpeg|webp|heic|heif));base64,(.+)$/);
-      if (match && match[2].length * 0.75 <= MAX_IMAGE_BYTES) parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
-    }
-    if (m.text) parts.push({ text: String(m.text).slice(0, 8000) });
-    if (parts.length) contents.push({ role: m.role === 'model' ? 'model' : 'user', parts });
-  }
-  if (!contents.length) return send(400, { error: 'Empty message.' });
+  const clean = messages.slice(-16).map((m) => ({
+    role: m.role === 'model' ? 'model' : 'user',
+    text: m.text ? String(m.text).slice(0, 8000) : '',
+    img: m.image ? parseImage(m.image) : null,
+  })).filter((m) => m.text || m.img);
+  if (!clean.length) return send(400, { error: 'Empty message.' });
 
-  try {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents,
-        generationConfig: { temperature: 0.4, maxOutputTokens: 2048 },
-      }),
-    });
-    const data = await r.json();
-    if (!r.ok) return send(r.status, { error: data?.error?.message || 'Gemini request failed.' });
-    const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
-    return send(200, { text: text || 'Sorry, I could not produce an answer for that. Try rephrasing or sending a clearer screenshot.' });
-  } catch (e) {
-    return send(502, { error: 'Could not reach Gemini: ' + e.message });
+  const system = buildSystem(mode, lang);
+  const order = [...providers.filter((p) => p.id === provider), ...providers.filter((p) => p.id !== provider)];
+  const errors = [];
+  for (const p of order) {
+    try {
+      const text = p.id === 'gemini' ? await callGemini(p, system, clean) : await callOpenAICompatible(p, system, clean);
+      if (text) return send(200, { text, provider: p.id, model: p.model });
+      errors.push(`${p.name}: empty answer`);
+    } catch (e) {
+      errors.push(`${p.name}: ${e.message}`);
+    }
   }
+  return send(502, { error: errors.join(' | ') });
 };

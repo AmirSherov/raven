@@ -2,6 +2,7 @@ import { useStore, createSession } from '../store';
 import { getQuestion, isCorrect } from '../data/bank';
 import { skillIndex } from '../data/taxonomy';
 import { go } from '../router';
+import { useT } from '../i18n';
 
 export function startSecondChance(qids, prev, title) {
   const id = createSession({ mode: 'retry', title, prev }, qids);
@@ -9,8 +10,9 @@ export function startSecondChance(qids, prev, title) {
 }
 
 export default function Results({ id }) {
+  const t = useT();
   const session = useStore((s) => s.sessions.find((x) => x.id === id));
-  if (!session || !session.score) return <div className="page"><div className="empty"><h3>Results not found</h3><button className="btn btn-gold" onClick={() => go('practice')}>Back to practice</button></div></div>;
+  if (!session || !session.score) return <div className="page"><div className="empty"><h3>{t('Results not found')}</h3><button className="btn btn-gold" onClick={() => go('practice')}>{t('Back to practice')}</button></div></div>;
   const { score } = session;
   const rows = session.qids.map((qid, i) => {
     const q = getQuestion(qid);
@@ -23,30 +25,30 @@ export default function Results({ id }) {
     <div className="page">
       <div className="page-head">
         <div>
-          <p className="eyebrow">Results</p>
+          <p className="eyebrow">{t('Results')}</p>
           <h1 className="title">{session.config.title}</h1>
-          <p className="subtitle">{new Date(session.finishedAt).toLocaleString()} · {mins} min</p>
+          <p className="subtitle">{t.dateTime(session.finishedAt)} · {mins} {t.n(mins, 'min')}</p>
         </div>
       </div>
 
       <div className="grid g4">
         <div className="card gold">
-          <div className="stat-label">Estimated total</div>
+          <div className="stat-label">{t('Estimated total')}</div>
           <div className="stat-value gold-text">{score.total}</div>
-          <div className="stat-foot">400–1600 scale</div>
+          <div className="stat-foot">{t('400–1600 scale')}</div>
         </div>
         <div className="card">
-          <div className="stat-label">Reading & Writing</div>
+          <div className="stat-label">{t('Reading & Writing')}</div>
           <div className="stat-value">{score.rw ?? '—'}</div>
           <div className="stat-foot">200–800</div>
         </div>
         <div className="card">
-          <div className="stat-label">Math</div>
+          <div className="stat-label">{t('Math')}</div>
           <div className="stat-value">{score.math ?? '—'}</div>
           <div className="stat-foot">200–800</div>
         </div>
         <div className="card">
-          <div className="stat-label">Correct</div>
+          <div className="stat-label">{t('Correct')}</div>
           <div className="stat-value">{score.correct}<small>/ {score.count}</small></div>
           <div className="progress" style={{ marginTop: 12 }}><span style={{ width: `${(score.correct / score.count) * 100}%` }} /></div>
         </div>
@@ -54,29 +56,32 @@ export default function Results({ id }) {
 
       {wrong.length > 0 && (
         <div className="card gold" style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
-          <div style={{ flex: 1, minWidth: 240 }}>
-            <h3>Second chance: {wrong.length} mistake{wrong.length > 1 ? 's' : ''}</h3>
-            <div className="muted">Correct answers stay hidden. Try each one again, check your work, and then read the explanations.</div>
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <h3>{t('Second chance: {n} {m}', { n: wrong.length, m: t.n(wrong.length, 'mistake') })}</h3>
+            <div className="muted">{t('Correct answers stay hidden. Try each one again, check your work, and then read the explanations.')}</div>
           </div>
-          <button className="btn btn-gold" onClick={() => startSecondChance(wrong.map((r) => r.q.id), Object.fromEntries(wrong.map((r) => [r.q.id, r.resp ?? null])), `Second chance · ${session.config.title}`)}>Start mini test</button>
+          <button className="btn btn-gold" onClick={() => startSecondChance(wrong.map((r) => r.q.id), Object.fromEntries(wrong.map((r) => [r.q.id, r.resp ?? null])), `${t('Second chance')} · ${session.config.title}`)}>{t('Start mini test')}</button>
         </div>
       )}
 
-      <h2 className="section">Your answers</h2>
+      <h2 className="section">{t('Your answers')}</h2>
       <div className="card">
-        {rows.map((r) => (
-          <div key={r.q.id} className="row">
-            <div className="q-num" style={{ background: r.ok ? 'var(--good)' : r.resp == null || r.resp === '' ? 'var(--surface-3)' : 'var(--bad)', color: r.resp == null && !r.ok ? 'var(--text)' : '#000' }}>{r.i + 1}</div>
-            <div className="grow">
-              <div className="ttl" style={{ fontSize: 14 }}>{skillIndex[r.q.skill].name}</div>
-              <div className="clamp">{r.q.prompt}</div>
+        {rows.map((r) => {
+          const blank = r.resp == null || r.resp === '';
+          return (
+            <div key={r.q.id} className="row">
+              <div className="q-num" style={{ background: r.ok ? 'var(--good)' : blank ? 'var(--surface-3)' : 'var(--bad)', color: blank && !r.ok ? 'var(--text)' : '#fff' }}>{r.i + 1}</div>
+              <div className="grow">
+                <div className="ttl" style={{ fontSize: 14 }}>{t(skillIndex[r.q.skill].name)}</div>
+                <div className="clamp">{r.q.prompt}</div>
+              </div>
+              <span className={`chip ${r.q.difficulty} hide-sm`}>{t(r.q.difficulty)}</span>
+              <span className="row-status" style={{ color: r.ok ? 'var(--good)' : 'var(--bad)' }}>
+                {r.ok ? t('Correct') : blank ? t('Omitted') : `${t('Incorrect')} (${r.q.type === 'spr' ? r.resp : String.fromCharCode(65 + Number(r.resp))})`}
+              </span>
             </div>
-            <span className={`chip ${r.q.difficulty}`}>{r.q.difficulty}</span>
-            <span style={{ width: 120, textAlign: 'right', fontSize: 13, color: r.ok ? 'var(--good)' : 'var(--bad)', fontWeight: 600 }}>
-              {r.ok ? 'Correct' : r.resp == null || r.resp === '' ? 'Omitted' : `Incorrect (${r.q.type === 'spr' ? r.resp : String.fromCharCode(65 + Number(r.resp))})`}
-            </span>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

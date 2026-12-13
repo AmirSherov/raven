@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { useRoute, go } from './router';
-import { useStore } from './store';
+import { useStore, resolveTheme, setTheme, applyTheme, updateProfile } from './store';
+import { useT } from './i18n';
 import { Icon } from './components/Icons';
 import Raven from './components/Raven';
 import Dashboard from './pages/Dashboard';
@@ -15,23 +17,90 @@ import Tutor from './pages/Tutor';
 import Settings from './pages/Settings';
 
 const NAV = [
-  { id: 'dashboard', label: 'Dashboard', icon: Icon.dashboard },
-  { id: 'practice', label: 'Practice Tests', icon: Icon.practice },
+  { id: 'dashboard', label: 'Dashboard', short: 'Home', icon: Icon.dashboard },
+  { id: 'practice', label: 'Practice Tests', short: 'Practice', icon: Icon.practice },
   { id: 'progress', label: 'In Progress', icon: Icon.progress, badge: 'progress' },
-  { id: 'bank', label: 'Question Bank', icon: Icon.bank },
+  { id: 'bank', label: 'Question Bank', short: 'Bank', icon: Icon.bank },
   { id: 'mistakes', label: 'Mistakes', icon: Icon.mistakes, badge: 'mistakes' },
   { id: 'analytics', label: 'Strengths & Weaknesses', icon: Icon.analytics },
-  { id: 'tutor', label: 'AI Tutor', icon: Icon.tutor },
+  { id: 'tutor', label: 'AI Tutor', short: 'Tutor', icon: Icon.tutor },
   { id: 'settings', label: 'Settings', icon: Icon.settings },
 ];
+// Phone tab bar: four main destinations + "More".
+const TABS = ['dashboard', 'practice', 'bank', 'tutor'];
+
+function BrandMark() {
+  return (
+    <div className="brand-mark">
+      <svg width="22" height="22" viewBox="0 0 64 64"><path d="M10 42c7-2 11-9 15-15 3-5 8-9 14-9 3 0 5 1 7 3l6 1-6 3c0 9-6 17-16 19l-4 7-2-6c-5 0-9-1-14-3z" fill="#d4af37" /></svg>
+    </div>
+  );
+}
+
+function ThemeSwitch({ theme }) {
+  const t = useT();
+  return (
+    <div className="theme-switch" data-on={theme} role="radiogroup" aria-label={t('Appearance')}>
+      <button role="radio" aria-checked={theme === 'light'} className={theme === 'light' ? 'on' : ''} onClick={() => setTheme('light')}><Icon.sun />{t('Light')}</button>
+      <button role="radio" aria-checked={theme === 'dark'} className={theme === 'dark' ? 'on' : ''} onClick={() => setTheme('dark')}><Icon.moon />{t('Dark')}</button>
+    </div>
+  );
+}
+
+function LangSwitch({ lang }) {
+  return (
+    <div className="theme-switch lang-switch" data-on={lang === 'ru' ? 'dark' : 'light'} role="radiogroup" aria-label="Language">
+      <button role="radio" aria-checked={lang === 'en'} className={lang === 'en' ? 'on' : ''} onClick={() => updateProfile({ lang: 'en' })}>EN</button>
+      <button role="radio" aria-checked={lang === 'ru'} className={lang === 'ru' ? 'on' : ''} onClick={() => updateProfile({ lang: 'ru' })}>RU</button>
+    </div>
+  );
+}
+
+function LangIconButton({ lang }) {
+  const next = lang === 'ru' ? 'en' : 'ru';
+  return (
+    <button className="icon-btn theme-icon-btn lang-icon-btn" onClick={() => updateProfile({ lang: next })} title={next === 'ru' ? 'Русский' : 'English'} aria-label={next === 'ru' ? 'Switch to Russian' : 'Switch to English'}>
+      {lang === 'ru' ? 'RU' : 'EN'}
+    </button>
+  );
+}
+
+function ThemeIconButton({ theme }) {
+  const t = useT();
+  const next = theme === 'dark' ? 'light' : 'dark';
+  return (
+    <button className="icon-btn theme-icon-btn" onClick={() => setTheme(next)} title={t(next === 'light' ? 'Switch to light mode' : 'Switch to dark mode')} aria-label={t(next === 'light' ? 'Switch to light mode' : 'Switch to dark mode')}>
+      {theme === 'dark' ? <Icon.sun /> : <Icon.moon />}
+    </button>
+  );
+}
 
 export default function App() {
   const route = useRoute();
+  const profile = useStore((s) => s.profile);
+  const theme = resolveTheme(profile);
   const inProgress = useStore((s) => s.sessions.filter((x) => x.status === 'in_progress' && x.config.mode !== 'retry').length);
   const mistakes = useStore((s) => Object.keys(s.mistakes).length);
   const badges = { progress: inProgress, mistakes };
+  const [more, setMore] = useState(false);
+  const t = useT();
+  const lang = profile.lang || 'en';
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 
-  // Full-screen test views (Bluebook-like, no sidebar)
+  useEffect(() => { applyTheme(theme); }, [theme]);
+
+  // Follow the device setting live until the student picks a theme.
+  useEffect(() => {
+    if (profile.theme || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    const on = () => applyTheme(mq.matches ? 'light' : 'dark');
+    mq.addEventListener?.('change', on);
+    return () => mq.removeEventListener?.('change', on);
+  }, [profile.theme]);
+
+  useEffect(() => { setMore(false); }, [route.name]);
+
+  // Full-screen test views (Bluebook-like, no navigation chrome)
   if (route.name === 'test') return <TestRunner id={route.param} />;
   if (route.name === 'retry') return <SecondChance id={route.param} />;
 
@@ -40,29 +109,76 @@ export default function App() {
     mistakes: <Mistakes />, analytics: <Analytics />, tutor: <Tutor />, settings: <Settings />,
     results: <Results id={route.param} />,
   };
+  const isActive = (id) => route.name === id || (route.name === 'results' && id === 'practice');
+  const moreItems = NAV.filter((n) => !TABS.includes(n.id));
+  const moreBadge = moreItems.reduce((a, n) => a + (n.badge ? badges[n.badge] : 0), 0);
 
   return (
     <div className="app">
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark">
-            <svg width="22" height="22" viewBox="0 0 64 64"><path d="M10 42c7-2 11-9 15-15 3-5 8-9 14-9 3 0 5 1 7 3l6 1-6 3c0 9-6 17-16 19l-4 7-2-6c-5 0-9-1-14-3z" fill="#d4af37" /></svg>
-          </div>
+          <BrandMark />
           <div className="brand-name">Raven <span>SAT</span></div>
         </div>
         {NAV.map((n) => (
-          <button key={n.id} className={`nav-btn ${route.name === n.id || (route.name === 'results' && n.id === 'practice') ? 'active' : ''}`} onClick={() => go(n.id)}>
+          <button key={n.id} className={`nav-btn ${isActive(n.id) ? 'active' : ''}`} onClick={() => go(n.id)} title={t(n.label)} aria-current={isActive(n.id) ? 'page' : undefined}>
             <n.icon />
-            {n.label}
+            <span className="nav-label">{t(n.label)}</span>
             {n.badge && badges[n.badge] > 0 && <span className="nav-badge">{badges[n.badge]}</span>}
           </button>
         ))}
-        <div className="sidebar-foot">Digital SAT · Reading & Writing · Math</div>
+        <div className="sidebar-foot">
+          <ThemeSwitch theme={theme} />
+          <LangSwitch lang={lang} />
+          <ThemeIconButton theme={theme} />
+          <LangIconButton lang={lang} />
+          <div className="foot-note">{t('Digital SAT · Reading & Writing · Math')}</div>
+        </div>
       </aside>
+
+      <header className="mobile-top">
+        <div className="brand"><BrandMark /><div className="brand-name">Raven <span>SAT</span></div></div>
+        <div className="spacer" />
+        <LangIconButton lang={lang} />
+        <ThemeIconButton theme={theme} />
+      </header>
+
       <main className="main">
         <Raven />
         {pages[route.name] || <Dashboard />}
       </main>
+
+      <nav className="tabbar" aria-label={t('Main')}>
+        {TABS.map((id) => {
+          const n = NAV.find((x) => x.id === id);
+          return (
+            <button key={id} className={`tab ${isActive(id) ? 'active' : ''}`} onClick={() => go(id)} aria-current={isActive(id) ? 'page' : undefined}>
+              <n.icon />{t(n.short || n.label)}
+            </button>
+          );
+        })}
+        <button className={`tab ${moreItems.some((n) => isActive(n.id)) ? 'active' : ''}`} onClick={() => setMore(true)} aria-haspopup="dialog">
+          <Icon.more />{t('More')}
+          {moreBadge > 0 && <span className="nav-badge">{moreBadge}</span>}
+        </button>
+      </nav>
+
+      {more && (
+        <div className="sheet" onClick={() => setMore(false)}>
+          <div className="sheet-panel" role="dialog" aria-label={t('More')} onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-grip" />
+            {moreItems.map((n) => (
+              <button key={n.id} className={`nav-btn ${isActive(n.id) ? 'active' : ''}`} onClick={() => go(n.id)}>
+                <n.icon />
+                <span>{t(n.label)}</span>
+                {n.badge && badges[n.badge] > 0 && <span className="nav-badge">{badges[n.badge]}</span>}
+              </button>
+            ))}
+            <ThemeSwitch theme={theme} />
+            <LangSwitch lang={lang} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

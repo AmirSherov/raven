@@ -4,6 +4,7 @@ import { getQuestion } from '../data/bank';
 import { go } from '../router';
 import { Passage, Choices, QuestionMeta } from '../components/QuestionView';
 import { Icon } from '../components/Icons';
+import { useT } from '../i18n';
 
 const fmtTime = (s) => {
   s = Math.max(0, Math.floor(s));
@@ -12,6 +13,7 @@ const fmtTime = (s) => {
 };
 
 export default function TestRunner({ id }) {
+  const t = useT();
   const session = useStore((s) => s.sessions.find((x) => x.id === id));
   const [showNav, setShowNav] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -34,7 +36,7 @@ export default function TestRunner({ id }) {
     return () => clearInterval(t);
   }, [id, session?.status]);
 
-  if (!session) return <div className="page"><div className="empty"><h3>Test not found</h3><button className="btn btn-gold" onClick={() => go('practice')}>Back to practice</button></div></div>;
+  if (!session) return <div className="page"><div className="empty"><h3>{t('Test not found')}</h3><button className="btn btn-gold" onClick={() => go('practice')}>{t('Back to practice')}</button></div></div>;
   if (session.status === 'done') { go('results/' + id); return null; }
 
   const idx = session.current;
@@ -57,17 +59,17 @@ export default function TestRunner({ id }) {
   return (
     <div className="runner">
       <div className="runner-top">
-        <div>
-          <div style={{ fontWeight: 600 }}>{session.config.title}</div>
-          <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{q?.section === 'rw' ? 'Reading and Writing' : 'Math'} · {answeredCount}/{session.qids.length} answered</div>
+        <div className="runner-title">
+          <div>{session.config.title}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{t(q?.section === 'rw' ? 'Reading and Writing' : 'Math')} · {t('{a}/{n} answered', { a: answeredCount, n: session.qids.length })}</div>
         </div>
         <div className="timer">
           {remaining != null ? (hideTimer ? '— : —' : fmtTime(remaining)) : fmtTime(elapsedRef.current)}
-          {remaining != null && <button className="link-btn" style={{ display: 'block', margin: '0 auto', fontSize: 11 }} onClick={() => setHideTimer(!hideTimer)}>{hideTimer ? 'Show' : 'Hide'}</button>}
+          {remaining != null && <button className="link-btn" style={{ display: 'block', margin: '0 auto', fontSize: 11 }} onClick={() => setHideTimer(!hideTimer)}>{t(hideTimer ? 'Show' : 'Hide')}</button>}
         </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <button className="btn btn-ghost btn-sm" onClick={saveExit}>Save & Exit</button>
-          <button className="btn btn-outline btn-sm" onClick={() => setConfirm(true)}>Submit</button>
+        <div className="runner-actions">
+          <button className="btn btn-ghost btn-sm" onClick={saveExit}>{t('Save & Exit')}</button>
+          <button className="btn btn-outline btn-sm" onClick={() => setConfirm(true)}>{t('Submit')}</button>
         </div>
       </div>
 
@@ -78,9 +80,9 @@ export default function TestRunner({ id }) {
             <div className="q-head">
               <div className="q-num">{idx + 1}</div>
               <button className={`btn btn-sm ${flagged ? 'btn-outline' : 'btn-ghost'}`} onClick={toggleFlag}>
-                <Icon.flag style={{ width: 14 }} /> {flagged ? 'Marked for review' : 'Mark for review'}
+                <Icon.flag style={{ width: 14 }} /> {t(flagged ? 'Marked for review' : 'Mark for review')}
               </button>
-              <div style={{ marginLeft: 'auto' }}><span className={`chip ${q.difficulty}`}>{q.difficulty}</span></div>
+              <div style={{ marginLeft: 'auto' }}><span className={`chip ${q.difficulty}`}>{t(q.difficulty)}</span></div>
             </div>
             {!twoPane && <Passage q={q} />}
             <p className="q-prompt">{q.prompt}</p>
@@ -90,13 +92,13 @@ export default function TestRunner({ id }) {
       )}
 
       <div className="runner-bottom">
-        <div style={{ fontSize: 13, color: 'var(--text-2)' }}>{q && <QuestionMeta q={{ ...q, source: null }} />}</div>
-        <button className="btn btn-ghost btn-sm" onClick={() => setShowNav(true)}>Question {idx + 1} of {session.qids.length} ▾</button>
+        <div className="runner-meta">{q && <QuestionMeta q={{ ...q, source: null }} />}</div>
+        <button className="btn btn-ghost btn-sm" onClick={() => setShowNav(true)}>{t('Question {i} of {n}', { i: idx + 1, n: session.qids.length })} ▾</button>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn btn-ghost" disabled={idx === 0} onClick={() => setCurrent(idx - 1)}>Back</button>
+          <button className="btn btn-ghost" disabled={idx === 0} onClick={() => setCurrent(idx - 1)}>{t('Back')}</button>
           {idx < session.qids.length - 1
-            ? <button className="btn btn-gold" onClick={() => setCurrent(idx + 1)}>Next</button>
-            : <button className="btn btn-gold" onClick={() => setConfirm(true)}>Finish</button>}
+            ? <button className="btn btn-gold" onClick={() => setCurrent(idx + 1)}>{t('Next')}</button>
+            : <button className="btn btn-gold" onClick={() => setConfirm(true)}>{t('Finish')}</button>}
         </div>
       </div>
 
@@ -104,8 +106,8 @@ export default function TestRunner({ id }) {
         <div className="modal-back" onClick={() => setShowNav(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
-              <h3 style={{ margin: 0 }}>Questions</h3>
-              <div className="legend"><span><i style={{ background: 'var(--gold-soft)', border: '1px solid var(--gold-3)' }} />Answered</span><span><i style={{ background: 'var(--bad)', borderRadius: 6 }} />For review</span></div>
+              <h3 style={{ margin: 0 }}>{t('Questions')}</h3>
+              <div className="legend"><span><i style={{ background: 'var(--gold-soft)', border: '1px solid var(--gold-3)' }} />{t('Answered')}</span><span><i style={{ background: 'var(--bad)', borderRadius: 6 }} />{t('For review')}</span></div>
             </div>
             <div className="navgrid">
               {session.qids.map((x, i) => (
@@ -120,16 +122,16 @@ export default function TestRunner({ id }) {
       {confirm && (
         <div className="modal-back" onClick={() => setConfirm(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0, fontFamily: 'var(--font-display)', fontSize: 22 }}>Submit this test?</h3>
+            <h3 style={{ marginTop: 0, fontFamily: 'var(--font-display)', fontSize: 22 }}>{t('Submit this test?')}</h3>
             <p style={{ color: 'var(--text-2)' }}>
-              You answered {answeredCount} of {session.qids.length} questions.
-              {session.flagged.length > 0 && ` ${session.flagged.length} marked for review.`}
-              {answeredCount < session.qids.length && ' Unanswered questions count as incorrect.'}
+              {t('You answered {a} of {n} questions.', { a: answeredCount, n: session.qids.length })}
+              {session.flagged.length > 0 && ' ' + t('{n} marked for review.', { n: session.flagged.length })}
+              {answeredCount < session.qids.length && ' ' + t('Unanswered questions count as incorrect.')}
             </p>
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 18 }}>
-              <button className="btn btn-ghost" onClick={() => setConfirm(false)}>Keep working</button>
-              <button className="btn btn-ghost" onClick={saveExit}>Save & Exit</button>
-              <button className="btn btn-gold" onClick={submit}>Submit</button>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 18, flexWrap: 'wrap' }}>
+              <button className="btn btn-ghost" onClick={() => setConfirm(false)}>{t('Keep working')}</button>
+              <button className="btn btn-ghost" onClick={saveExit}>{t('Save & Exit')}</button>
+              <button className="btn btn-gold" onClick={submit}>{t('Submit')}</button>
             </div>
           </div>
         </div>

@@ -45,8 +45,10 @@ module.exports = (env, argv) => {
       open: false,
       // Serve the Vercel function locally so the AI tutor works in `npm run dev`.
       setupMiddlewares: (middlewares, devServer) => {
-        const handler = require('./api/tutor.js');
+        const load = () => { delete require.cache[require.resolve('./api/tutor.js')]; return require('./api/tutor.js'); };
+        devServer.app.get('/api/tutor', (req, res) => load()(req, res));
         devServer.app.post('/api/tutor', (req, res) => {
+          const handler = load();
           let raw = '';
           req.on('data', (c) => (raw += c));
           req.on('end', () => {

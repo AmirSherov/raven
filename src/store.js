@@ -44,6 +44,15 @@ export const getState = () => state;
 // ---------- actions ----------
 export function updateProfile(patch) { set((s) => ({ ...s, profile: { ...s.profile, ...patch } })); }
 
+// Theme: the saved choice, or the device setting until the student picks one.
+const systemTheme = () => (window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+export const resolveTheme = (profile) => profile.theme || systemTheme();
+export function setTheme(theme) { updateProfile({ theme }); }
+export function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f5f5f7' : '#000000');
+}
+
 function markActive(s) {
   const t = today();
   return s.activity.includes(t) ? s.activity : [...s.activity, t].slice(-400);
