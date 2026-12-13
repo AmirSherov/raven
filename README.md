@@ -34,7 +34,7 @@ npm run dev                    # http://localhost:5173
 |---|---|---|---|
 | Google Gemini | `GEMINI_API_KEY` | `gemini-flash-latest` | https://aistudio.google.com/apikey |
 | Groq | `GROQ_API_KEY` | `qwen/qwen3.6-27b` (vision) | https://console.groq.com/keys |
-| OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` (auto-picks a free model) | https://openrouter.ai/keys |
+| OpenRouter | `OPENROUTER_API_KEY` | `nvidia/nemotron-3.5-super-vl:free`, then `google/gemma-4-31b-it:free`, then `openrouter/free` (a comma-separated list, tried in order) | https://openrouter.ai/keys |
 | NVIDIA NIM | `NVIDIA_API_KEY` | `nvidia/nemotron-3.5-super-vl-120b-a12b` (vision) | https://build.nvidia.com (profile → API Keys) |
 
 Set more than one key so the tutor can fall back when a provider hits its free-tier rate limit. Students can pick the model in the tutor page. Free model IDs change over time; override them with `GEMINI_MODEL`, `GROQ_MODEL`, `OPENROUTER_MODEL` or `NVIDIA_MODEL`. The tutor's teaching instructions are in `api/tutor.js` (`BASE_PROMPT`).

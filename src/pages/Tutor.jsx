@@ -21,9 +21,20 @@ function compressImage(file, maxSide = 1600) {
   });
 }
 
+// Some models still answer in LaTeX; turn the common pieces into readable plain text.
+const plainMath = (s) => s
+  .replace(/\\\(|\\\)|\\\[|\\\]/g, '')
+  .replace(/\\(?:d|t)?frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)')
+  .replace(/\\sqrt\{([^{}]*)\}/g, 'sqrt($1)')
+  .replace(/\\(?:cdot|times)/g, '×').replace(/\\div/g, '÷').replace(/\\pi/g, 'π')
+  .replace(/\\(?:le|leq)\b/g, '≤').replace(/\\(?:ge|geq)\b/g, '≥').replace(/\\neq?\b/g, '≠')
+  .replace(/\\(?:text|mathrm)\{([^{}]*)\}/g, '$1').replace(/\\[,;!]/g, ' ')
+  .replace(/\^\{([^{}]*)\}/g, '^($1)').replace(/\\left|\\right/g, '')
+  .replace(/\(([\w.]+)\)\/\(([\w.]+)\)/g, '$1/$2').replace(/\^\((\w+)\)/g, '^$1');
+
 // Minimal, safe formatting for model replies: **bold** and line breaks (no HTML injection).
 function Rich({ text }) {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+  return plainMath(text).split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
     part.startsWith('**') && part.endsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : <Fragment key={i}>{part.replace(/^#{1,4}\s/gm, '')}</Fragment>);
 }
 
