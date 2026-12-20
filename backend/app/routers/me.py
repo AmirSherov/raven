@@ -28,6 +28,10 @@ def me(user: User = Depends(current_user)):
 @router.get("/state")
 def state(user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Everything the app needs after sign-in: profile, attempts, mistakes, sessions, activity, tutor chat."""
+    from ..services.exams import active
+    lock = active(db, user.id)
+    if lock:
+        return {"user": user_out(user), "activeExam": {"id": lock[0].id, "status": lock[1].status}}
     return full_state(db, user)
 
 

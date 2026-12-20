@@ -30,6 +30,7 @@ import { useReminders } from './reminders';
 import Avatar from './components/Avatar';
 import { clearOverview, refreshOverview, useOverview } from './pages/classes/classesState';
 
+import { ExamBanners, ExamGate } from './pages/exams/ExamGate';
 const Classes = lazy(() => import('./pages/Classes'));
 const Tutor = lazy(() => import('./pages/tutor/Tutor'));
 
@@ -180,10 +181,10 @@ export default function App() {
     );
   }
   if (phase === 'anon') {
-    if (route.name === 'login' || route.name === 'signup') return <Auth initialMode={route.name === 'signup' ? 'register' : 'login'} />;
+    if (route.name === 'login' || route.name === 'signup' || route.name === 'exam') return <Auth initialMode={route.name === 'signup' ? 'register' : 'login'} />;
     return <Landing demo={route.name === 'demo'} />;
   }
-  return <Shell />;
+  return <ExamGate route={route}><Shell /></ExamGate>;
 }
 
 function Shell() {
@@ -316,6 +317,7 @@ function Shell() {
       </header>
 
       <main className="main">
+        {user.role === 'student' && ['dashboard', 'classes', 'plan', 'progress'].includes(route.name) && <ExamBanners route={route} />}
         <Suspense fallback={<div className="page"><div className="spinner" /></div>}>{pages[route.name] || <Dashboard />}</Suspense>
       </main>
 

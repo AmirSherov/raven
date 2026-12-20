@@ -68,7 +68,7 @@ def test_bank_and_progress(client):
     assert client.get("/api/questions").status_code == 401
     r = client.get("/api/questions", headers=h)
     qs = r.json()["questions"]
-    assert len(qs) == 3120
+    assert len(qs) == 2340
     etag = r.headers["etag"]
     assert client.get("/api/questions", headers={**h, "If-None-Match": etag}).status_code == 304
 
@@ -207,9 +207,9 @@ def test_admin(client, admin):
     q = created.json()
     assert q["section"] == "rw" and q["domain"] == "info" and q["answer"] == "2"
     bank = client.get("/api/questions", headers=sh).json()["questions"]
-    assert len(bank) == 3121 and next(x for x in bank if x["id"] == q["id"])["answer"] == 2
+    assert len(bank) == 2341 and next(x for x in bank if x["id"] == q["id"])["answer"] == 2
     assert client.put(f"/api/admin/questions/{q['id']}", headers=ah, json={**new_q, "isActive": False}).json()["isActive"] is False
-    assert len(client.get("/api/questions", headers=sh).json()["questions"]) == 3120
+    assert len(client.get("/api/questions", headers=sh).json()["questions"]) == 2340
     assert client.get("/api/admin/questions?section=rw&q=what", headers=ah).json()["total"] >= 1
     assert client.delete(f"/api/admin/questions/{q['id']}", headers=ah).status_code == 204
     # answered questions can't be hard-deleted

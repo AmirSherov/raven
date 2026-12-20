@@ -88,3 +88,12 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+@event.listens_for(Session, "do_orm_execute")
+def restrict_exam_bank(context):
+    """Keep reserved questions out of student queries, including direct ORM lookups."""
+    if context.is_select and not context.execution_options.get("exam_pool") and context.session.info.get("practice_only"):
+        from sqlalchemy.orm import with_loader_criteria
+        from .models import Question
+        context.statement = context.statement.options(
+            with_loader_criteria(Question, Question.exam_only.is_not(True), include_aliases=True))

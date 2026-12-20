@@ -13,7 +13,8 @@ from starlette.background import BackgroundTask
 from ..config import get_settings
 from ..database import engine, get_db, utcnow
 from ..deps import admin_user
-from ..models import ActivityDay, Attempt, Group, Question, RefreshToken, SessionQuestion, Skill, StudentProfile, TestSession, User, WaitlistEntry
+from ..models.exam import Exam, ExamItem
+from ..models import ActivityDay, Assignment, Attempt, Group, Question, RefreshToken, SessionQuestion, Skill, StudentProfile, TestSession, User, WaitlistEntry
 from ..schemas.admin import AdminPasswordReset, AdminUserCreate, AdminUserPatch, QuestionIn
 from ..schemas.base import ms
 from ..security import hash_password
@@ -190,7 +191,7 @@ def admin_question(q: Question) -> dict:
     return {
         "id": q.id, "number": q.number, "skill": q.skill_id, "domain": q.domain_id, "section": q.section, "difficulty": q.difficulty,
         "region": q.region, "source": q.source, "type": q.type, "passage": q.passage, "prompt": q.prompt, "choices": q.choices,
-        "answer": q.answer, "explanation": q.explanation, "extra": q.extra, "isActive": q.is_active, "updatedAt": ms(q.updated_at),
+        "answer": q.answer, "explanation": q.explanation, "extra": q.extra, "examOnly": bool(q.exam_only), "isActive": q.is_active, "updatedAt": ms(q.updated_at),
     }
 
 
@@ -213,6 +214,31 @@ def list_questions(
     return {"total": total, "page": page, "size": size, "items": [admin_question(r) for r in rows]}
 
 
+def validate_pool_change(db, ids, reserve):
+    if not ids:
+        return
+    if reserve:
+        assigned = any(set((spec or {}).get("qids", [])) & ids for spec in db.scalars(select(Assignment.practice)))
+        if assigned or db.scalar(select(SessionQuestion.question_id).where(SessionQuestion.question_id.in_(ids)).limit(1)):
+            raise HTTPException(409, "Questions already used in practice cannot be reserved")
+    elif db.scalar(select(ExamItem.exam_id).join(Exam).where(
+        ExamItem.question_id.in_(ids), Exam.status.in_(("running","paused"))).limit(1)):
+        raise HTTPException(409, "A live exam uses these questions")
+
+
+@router.post("/questions/pool")
+def change_pool(ids: list[str], reserve: bool = True, db: Session = Depends(get_db)):
+    if not 1 <= len(ids) <= 500:
+        raise HTTPException(422,"Select 1–500 questions")
+    rows = db.scalars(select(Question).where(Question.id.in_(ids))).all()
+    changed = {q.id for q in rows if bool(q.exam_only) != reserve}
+    validate_pool_change(db, changed, reserve)
+    for q in rows:
+        q.exam_only = reserve
+    db.commit()
+    return {"changed":len(changed)}
+
+
 def _apply_question(db: Session, q: Question, body: QuestionIn) -> None:
     skill = db.get(Skill, body.skill)
     if not skill:
@@ -220,6 +246,10 @@ def _apply_question(db: Session, q: Question, body: QuestionIn) -> None:
     q.skill_id, q.domain_id, q.section = skill.id, skill.domain_id, skill.domain.section
     q.difficulty, q.region, q.source, q.type = body.difficulty, body.region, body.source, body.type
     q.passage, q.prompt, q.choices, q.answer = (body.passage or None), body.prompt, body.choices, str(body.answer)
+    if body.exam_only is not None:
+        if bool(q.exam_only) != body.exam_only:
+            validate_pool_change(db, {q.id}, body.exam_only)
+        q.exam_only = body.exam_only
     q.explanation, q.extra, q.is_active = body.explanation, body.extra, body.is_active
 
 
@@ -254,7 +284,7 @@ def delete_question(qid: str, db: Session = Depends(get_db)):
     used = db.scalar(select(func.count()).select_from(Attempt).where(Attempt.question_id == qid)) or db.scalar(
         select(func.count()).select_from(SessionQuestion).where(SessionQuestion.question_id == qid)
     )
-    if used:
+    if used or db.scalar(select(ExamItem.exam_id).where(ExamItem.question_id == qid).limit(1)):
         raise HTTPException(409, "Students have answered this question. Deactivate it instead of deleting.")
     db.delete(q)
     db.commit()

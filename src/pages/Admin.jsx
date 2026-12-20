@@ -199,7 +199,7 @@ function QuestionEditor({ initial, skills, onClose, onSaved }) {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const save = async () => {
     setBusy(true); setErr('');
-    const body = { id: initial?.id, skill: f.skill, difficulty: f.difficulty, region: f.region, source: f.source, type: f.type, passage: f.passage || null, prompt: f.prompt, choices: f.type === 'mcq' ? f.choices : null, answer: f.type === 'mcq' ? Number(f.answer) : String(f.answer), explanation: f.explanation, extra: initial?.extra ?? null, isActive: f.isActive };
+    const body = { id: initial?.id, skill: f.skill, difficulty: f.difficulty, region: f.region, source: f.source, type: f.type, passage: f.passage || null, prompt: f.prompt, choices: f.type === 'mcq' ? f.choices : null, answer: f.type === 'mcq' ? Number(f.answer) : String(f.answer), explanation: f.explanation, extra: initial?.extra ?? null, isActive: f.isActive, examOnly: !!f.examOnly };
     try {
       if (initial) await api.put(`/admin/questions/${initial.id}`, body); else await api.post('/admin/questions', { ...body, id: undefined });
       onSaved(); onClose();
@@ -214,6 +214,7 @@ function QuestionEditor({ initial, skills, onClose, onSaved }) {
           <div className="field"><label>Type</label><select className="select" value={f.type} onChange={set('type')}><option value="mcq">Multiple choice</option><option value="spr">Student-produced</option></select></div>
           <div className="field"><label>Form</label><select className="select" value={f.region} onChange={set('region')}><option value="US">US</option><option value="Asia">Asia</option></select></div>
           <div className="field"><label>Source</label><select className="select" value={f.source} onChange={set('source')}>{['imported', 'toptier', 'dsat', 'bluebook'].map((x) => <option key={x}>{x}</option>)}</select></div>
+          <label><input type="checkbox" checked={!!f.examOnly} onChange={e => setF({...f, examOnly: e.target.checked})}/> Exam only</label>
           <div className="field"><label>Visible</label><select className="select" value={f.isActive ? '1' : '0'} onChange={(e) => setF({ ...f, isActive: e.target.value === '1' })}><option value="1">Active</option><option value="0">Hidden</option></select></div>
         </div>
         <div className="field"><label>Passage (optional)</label><textarea className="input" rows={4} value={f.passage} onChange={set('passage')} /></div>
@@ -239,6 +240,12 @@ function QuestionEditor({ initial, skills, onClose, onSaved }) {
 }
 
 function Questions() {
+  const [selected, select] = useState([]);
+  const move = async reserve => {
+    if (!await confirmDialog((reserve ? 'Reserve for exams' : 'Release for practice') + ' · ' + selected.length + '?')) return;
+    try { await api.post('/admin/questions/pool?reserve=' + reserve, selected); select([]); reload(); }
+    catch (e) { alert(e.message); }
+  };
   const [skills, setSkills] = useState([]);
   const [q, setQ] = useState(''); const dq = useDebounced(q);
   const [filters, setFilters] = useState({ section: '', skill: '', difficulty: '', source: '', active: '' });
@@ -263,6 +270,8 @@ function Questions() {
         <select className="select" style={{ width: 190 }} value={filters.skill} onChange={setF('skill')}><option value="">All skills</option>{skills.filter((s) => !filters.section || s.section === filters.section).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         <select className="select" style={{ width: 130 }} value={filters.difficulty} onChange={setF('difficulty')}><option value="">Any level</option><option>easy</option><option>medium</option><option>hard</option></select>
         <select className="select" style={{ width: 130 }} value={filters.active} onChange={setF('active')}><option value="">Any status</option><option value="true">Active</option><option value="false">Hidden</option></select>
+        {selected.length > 0 && <><button className="btn btn-outline" onClick={() => move(true)}>Exam only · {selected.length}</button>
+          <button className="btn btn-outline" onClick={() => move(false)}>Release to practice</button></>}
         <button className="btn btn-primary" onClick={() => setEdit('new')}>New question</button>
       </div>
       {error && <div className="form-error">{error}</div>}
@@ -272,10 +281,10 @@ function Questions() {
           <tbody>
             {items.map((x) => (
               <tr key={x.id} style={{ opacity: loading ? 0.6 : x.isActive ? 1 : 0.55 }}>
-                <td style={{ whiteSpace: 'nowrap' }}>{x.id}</td>
+                <td style={{ whiteSpace: 'nowrap' }}><input type="checkbox" aria-label={x.id} checked={selected.includes(x.id)} onChange={() => select(old => old.includes(x.id) ? old.filter(id => id !== x.id) : [...old, x.id])}/> {x.id}</td>
                 <td style={{ maxWidth: 420 }}><div className="clamp">{x.prompt}</div></td>
                 <td><span className={`chip ${x.difficulty}`}>{x.difficulty}</span></td><td>{x.source}</td>
-                <td>{x.isActive ? 'active' : 'hidden'}</td>
+                <td>{x.isActive ? x.examOnly ? 'exam only' : 'active' : 'hidden'}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>
                   <button className="btn btn-ghost btn-sm" onClick={() => setEdit(x)}>Edit</button>{' '}
                   <button className="btn btn-ghost btn-sm" onClick={() => toggle(x)}>{x.isActive ? 'Hide' : 'Show'}</button>{' '}

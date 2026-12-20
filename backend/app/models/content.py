@@ -50,6 +50,7 @@ class Question(Base):
     answer: Mapped[str] = mapped_column(String(64))  # mcq: choice index; spr: number or fraction
     explanation: Mapped[str] = mapped_column(Text, default="")
     extra: Mapped[dict | None] = mapped_column(JSON)  # table, passageHtml, ...
+    exam_only: Mapped[bool | None] = mapped_column(Boolean)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)

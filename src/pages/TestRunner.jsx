@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore, updateSession, finishSession, setSessionAnswer, toggleSessionFlag, toggleEliminated, addQuestionTime } from '../store';
 import { getQuestion } from '../data/bank';
 import { go } from '../router';
-import { Passage, Choices, QuestionMeta } from '../components/QuestionView';
+import RunnerQuestion from '../components/RunnerQuestion';
+import { QuestionMeta } from '../components/QuestionView';
 import { Icon } from '../components/Icons';
 import { useT } from '../i18n';
 import { Modal } from '../components/Modal';
-import { DesmosPanel, ReferenceSheet, HighlightPassage } from '../components/SatTools';
+import { DesmosPanel, ReferenceSheet } from '../components/SatTools';
 
 const MOD_SIZE = { rw: 27, math: 22 };
 const MOD_MIN = { rw: 32, math: 35 };
@@ -48,7 +49,13 @@ const fmtTime = (s) => {
   return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(ss).padStart(2, '0');
 };
 
-export default function TestRunner({ id }) {
+import ExamRunner from './exams/ExamRunner';
+
+export default function TestRunner({ id, exam }) {
+  return exam ? <ExamRunner {...exam} /> : <PracticeRunner id={id} />;
+}
+
+function PracticeRunner({ id }) {
   const t = useT();
   const session = useStore((s) => s.sessions.find((x) => x.id === id));
   const [showNav, setShowNav] = useState(false);
@@ -189,24 +196,10 @@ export default function TestRunner({ id }) {
         </div>
       </div>
 
-      {q && (
-        <div className={`runner-body ${twoPane ? '' : 'single'}`}>
-          {twoPane && <div className="pane">{q.passage && !q.passageHtml ? <><HighlightPassage text={q.passage} sessionId={id} qid={qid} enabled={tool.hl} />{q.table && <Passage q={{ ...q, passage: null }} />}</> : <Passage q={q} />}</div>}
-          <div className="pane">
-            <div className="q-head">
-              <div className="q-num">{idx + 1}</div>
-              <button className={`btn btn-sm ${flagged ? 'btn-outline' : 'btn-ghost'}`} onClick={toggleFlag}>
-                <Icon.flag style={{ width: 14 }} /> {t(flagged ? 'Marked for review' : 'Mark for review')}
-              </button>
-              {!mods && <div style={{ marginLeft: 'auto' }}><span className={`chip ${q.difficulty}`}>{t(q.difficulty)}</span></div>}
-            </div>
-            {!twoPane && <Passage q={q} />}
-            <p className="q-prompt">{q.prompt}</p>
-            <Choices q={q} value={answer} onChange={answerQ} struck={struck} onStrike={q.type !== 'spr' ? strike : null} />
-          {!mods && !session.config.minutes && !session.config.timed && session.config.mode !== 'homework' && <Coach key={q.id} className="hint-action" kind="hint" label="Get a hint" questionId={q.id} fallback={t(strategies[q.skill])} />}
-          </div>
-        </div>
-      )}
+      {q && <RunnerQuestion {...{q, idx, answer, answerQ, flagged, toggleFlag, struck, strike, twoPane, id, qid, tool}}
+        showDifficulty={!mods} highlight>
+        {!mods && !session.config.minutes && !session.config.timed && session.config.mode !== 'homework' && <Coach key={q.id} className="hint-action" kind="hint" label="Get a hint" questionId={q.id} fallback={t(strategies[q.skill])} />}
+      </RunnerQuestion>}
 
       <div className="runner-bottom">
         <div className="runner-meta">{q && !mods && <QuestionMeta q={{ ...q, source: null }} />}</div>

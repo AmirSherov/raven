@@ -73,7 +73,7 @@ export default function StudentReport({ gid, uid, group, onClose, onAssign, onCh
     return { id: s.id, name: s.name, n: v?.attempted || 0, pct: v?.attempted ? Math.round((v.correct / v.attempted) * 100) : null };
   });
   const allRows = r ? DOMAINS.flatMap(skillRows).filter((x) => x.n >= 3).sort((a, b) => a.pct - b.pct) : [];
-  const tests = r ? r.tests.filter((x) => x.score?.count >= 20).slice().reverse() : [];
+  const tests = r ? r.tests.filter((x) => x.exam || x.score?.count >= 20).slice().reverse() : [];
 
   return (
     <Modal onClose={onClose} variant="drawer" label={r?.name || t('Student')}
@@ -102,6 +102,12 @@ export default function StudentReport({ gid, uid, group, onClose, onAssign, onCh
                 <Heatmap activity={r.activity} weeks={26} />
               </div>
 
+              {r.tests.some(x => x.exam) && <section className="card"><h3>{t('Exams')}</h3>
+                {r.tests.filter(x => x.exam).map(x => <div key={x.id} className="row">
+                  <div className="grow">{x.title}<div className="muted">{fmtWhen(t,x.finishedAt)} · {t('violations')} {x.violations}</div></div>
+                  <span>#{x.rank}</span><b>{x.score.total}</b>
+                </div>)}
+              </section>}
               {tests.length > 0 && (
                 <div className="card">
                   <h3>{t('Score progress')}</h3>

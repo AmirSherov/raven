@@ -36,6 +36,7 @@ class QuestionIn(CamelModel):
     explanation: str = Field(default="", max_length=6000)
     extra: dict[str, Any] | None = None
     is_active: bool = True
+    exam_only: bool | None = None
 
     @model_validator(mode="after")
     def check_answer(self):

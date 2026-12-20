@@ -26,14 +26,14 @@ function Cell({ c, onClick }) {
   );
 }
 
-function exportCsv(t, group, d) {
-  const head = [t('Student'), t('Email'), ...d.assignments.map((a) => a.title), t('Average'), t('Done')];
+function exportCsv(t, group, d, exams = []) {
+  const head = [t('Student'), t('Email'), ...d.assignments.map((a) => a.title), ...exams.map(x => t('Exam')+' · '+x.title), t('Average'), t('Done')];
   const rows = d.students.map((s) => [s.name, s.email, ...d.assignments.map((a) => {
     const c = s.cells[a.id];
     if (!c) return '';
     if (c.pct != null) return `${c.pct}%${c.grade ? ` (${c.grade})` : ''}`;
     return c.grade || t({ todo: 'Not done', overdue: 'Overdue', done: 'Done', late: 'Late', reviewed: 'Reviewed' }[c.status]);
-  }), s.avgPct != null ? `${s.avgPct}%` : '', `${s.done}/${s.total}`]);
+  }), ...exams.map(x => x.grades[s.id]), s.avgPct != null ? `${s.avgPct}%` : '', `${s.done}/${s.total}`]);
   const esc = (v) => { const x = String(v ?? ''); return /[",;\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
   const csv = '\ufeff' + [head, ...rows].map((r) => r.map(esc).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -44,11 +44,12 @@ function exportCsv(t, group, d) {
 export default function Gradebook({ gid, group, onOpenStudent, reload: reloadGroup }) {
   const t = useT();
   const { data: d, error, reload } = useAsync(() => api.get(`/groups/${gid}/gradebook`), [gid, group]);
+  const { data: exams } = useAsync(() => api.get('/groups/' + gid + '/exams').then(rows => rows.filter(x => x.status === 'finished')), [gid, group]);
   const [open, setOpen] = useState(null); // { a, uid }
   if (error && !d) return <Err>{error}</Err>;
   if (!d) return <Loading />;
   if (!d.students.length) return <Empty title={t('No students yet')} text={t('Add students to see the gradebook.')} />;
-  if (!d.assignments.length) return <Empty title={t('No homework yet')} text={t('Results of every homework will appear here.')} />;
+  if (!d.assignments.length && !exams?.length) return <Empty title={t('No homework yet')} text={t('Results of every homework will appear here.')} />;
   const full = (id) => group.assignments.find((a) => a.id === id);
 
   return (
@@ -61,7 +62,7 @@ export default function Gradebook({ gid, group, onOpenStudent, reload: reloadGro
           <span><i className="gb-pill overdue">!</i>{t('overdue')}</span>
         </div>
         <span style={{ flex: 1 }} />
-        <button className="btn btn-ghost btn-sm" onClick={() => exportCsv(t, group, d)}><Icon.download />{t('Export CSV')}</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => exportCsv(t, group, d, exams || [])}><Icon.download />{t('Export CSV')}</button>
       </div>
       <div className="card gb-wrap">
         <table className="gb">
@@ -74,6 +75,7 @@ export default function Gradebook({ gid, group, onOpenStudent, reload: reloadGro
                   <div className="muted">{a.dueAt ? fmtDay(t, a.dueAt) : '—'}{a.targeted ? ' · ●' : ''}</div>
                 </th>
               ))}
+              {exams?.map(x => <th key={x.id} className="gb-col">🏁 {t('Exam')} · {x.title}</th>)}
               <th className="gb-col">{t('Average')}</th>
             </tr>
           </thead>
@@ -87,6 +89,7 @@ export default function Gradebook({ gid, group, onOpenStudent, reload: reloadGro
                   </button>
                 </th>
                 {d.assignments.map((a) => <Cell key={a.id} c={s.cells[a.id]} onClick={() => setOpen({ a: full(a.id) || a, uid: s.id })} />)}
+                {exams?.map(x => <td key={x.id} className="gb-cell">{x.grades[s.id] ?? '—'}</td>)}
                 <td className="gb-cell"><b className={`tnum ${band(s.avgPct)}-text`}>{s.avgPct != null ? `${s.avgPct}%` : '—'}</b><div className="muted tnum" style={{ fontSize: 11 }}>{s.done}/{s.total}</div></td>
               </tr>
             ))}
@@ -100,6 +103,7 @@ export default function Gradebook({ gid, group, onOpenStudent, reload: reloadGro
                   <div className="muted tnum" style={{ fontSize: 11 }}>{a.done}/{a.assigned}</div>
                 </td>
               ))}
+              {exams?.map(x => <td key={x.id} className="gb-cell">{x.average ?? '—'}</td>)}
               <td />
             </tr>
           </tfoot>

@@ -3,6 +3,7 @@ const HtmlWebpackPlugin = require('html-webpack-plugin');
 const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 
 module.exports = (env, argv) => {
+  const MinimizerPlugin = require('minimizer-webpack-plugin');
   const prod = argv.mode === 'production';
   return {
     entry: './src/index.jsx',
@@ -27,6 +28,7 @@ module.exports = (env, argv) => {
       ...(prod ? [new MiniCssExtractPlugin({ filename: 'assets/[name].[contenthash:8].css' })] : []),
     ],
     devtool: prod ? false : 'eval-cheap-module-source-map',
+    optimization: { minimizer: [new MinimizerPlugin({ minimizerOptions: { compress: { drop_debugger: false } } })] },
     performance: { hints: false },
     devServer: {
       port: 5173,
@@ -34,7 +36,7 @@ module.exports = (env, argv) => {
       hot: true,
       open: false,
       // API + uploaded avatars come from the FastAPI backend (`uvicorn app.main:app --port 8000` in /backend).
-      proxy: [{ context: ['/api', '/media'], target: process.env.API_URL || 'http://127.0.0.1:8000', changeOrigin: true }],
+      proxy: [{ context: ['/api', '/media'], target: process.env.API_URL || 'http://127.0.0.1:8000', changeOrigin: true, ws: true }],
     },
   };
 };

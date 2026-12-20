@@ -108,13 +108,8 @@ def progress_out(p: AssignmentProgress | None) -> dict:
 def build_practice(db: Session, spec) -> dict:
     """Resolve a PracticeSpec into a stored question set (explicit qids are validated, filters are sampled)."""
     if spec.kind in ("full", "half"):
-        rw_n, math_n = (54, 44) if spec.kind == "full" else (27, 22)
-        qids = []
-        for section, n in (("rw", rw_n), ("math", math_n)):
-            stmt = select(Question.id).where(Question.is_active, Question.section == section)
-            if spec.difficulty != "all":
-                stmt = stmt.where(Question.difficulty == spec.difficulty)
-            qids += list(db.scalars(stmt.order_by(func.random()).limit(n)))
+        from .blueprint import practice_questions
+        qids = practice_questions(db, spec.kind, spec.difficulty)
         if not qids:
             raise HTTPException(422, "No questions match this practice set")
         return {
@@ -123,10 +118,10 @@ def build_practice(db: Session, spec) -> dict:
         }
     if spec.qids:
         wanted = list(dict.fromkeys(spec.qids))
-        found = set(db.scalars(select(Question.id).where(Question.id.in_(wanted), Question.is_active)))
+        found = set(db.scalars(select(Question.id).where(Question.id.in_(wanted), Question.is_active, Question.exam_only.is_not(True))))
         qids = [q for q in wanted if q in found]
     else:
-        stmt = select(Question.id).where(Question.is_active)
+        stmt = select(Question.id).where(Question.is_active, Question.exam_only.is_not(True))
         if spec.section != "all":
             stmt = stmt.where(Question.section == spec.section)
         if spec.domain:
@@ -170,6 +165,13 @@ def student_report(db: Session, g: Group, u: User) -> dict:
         select(TestSession).where(TestSession.user_id == u.id, TestSession.status == "done", TestSession.score.isnot(None))
         .order_by(TestSession.finished_at.desc()).limit(30)
     ).all()
+    from ..models.exam import Exam, Participant
+    history = [{"id": t.id, "title": (t.config or {}).get("title") or "", "finishedAt": ms(t.finished_at), "score": t.score, "elapsed": t.elapsed} for t in tests]
+    for exam, p in db.execute(select(Exam, Participant).join(Participant).where(
+            Exam.group_id == g.id, Participant.user_id == u.id, Participant.rank.is_not(None))):
+        history.append(dict(id=f"exam-{exam.id}", title=exam.title, exam=True, rank=p.rank, violations=p.violations_count+p.nav_attempts, finishedAt=ms(p.finished_at),
+                            score=p.score, elapsed=int((p.finished_at-p.started_at).total_seconds())))
+    history.sort(key=lambda x: x["finishedAt"] or 0, reverse=True)
     since = date.today() - timedelta(days=182)
     activity = [d.isoformat() for d in db.scalars(select(ActivityDay.day).where(ActivityDay.user_id == u.id, ActivityDay.day >= since).order_by(ActivityDay.day))]
     mistakes = dict(db.execute(
@@ -201,7 +203,7 @@ def student_report(db: Session, g: Group, u: User) -> dict:
         "id": u.id, "name": u.name, "email": u.email, "avatarUrl": f"/media/avatars/{u.avatar}" if u.avatar else None,
         "goal": p.goal if p else None, "examDate": p.exam_date.isoformat() if p and p.exam_date else None,
         "stats": stats, "skills": skills, "mistakesBySkill": mistakes, "mistakes": sum(mistakes.values()), "activity": activity,
-        "tests": [{"id": t.id, "title": (t.config or {}).get("title") or "", "finishedAt": ms(t.finished_at), "score": t.score, "elapsed": t.elapsed} for t in tests],
+        "tests": history,
         "homework": [{
             "id": a.id, "title": a.title, "dueAt": ms(a.due_at), "createdAt": ms(a.created_at), "practice": bool(a.practice),
             "status": hw.status_of(a, pr), "attempts": att_count.get(a.id, 0), **progress_out(pr),

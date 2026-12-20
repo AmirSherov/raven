@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api';
 import { go } from '../../router';
 import { useT } from '../../i18n';
+import ExamsTab from '../exams/ExamsTab';
 import GroupForm from './GroupForm';
 import HomeworkTab from './Homework';
 import LessonsTab from './Lessons';
@@ -65,7 +66,7 @@ export default function TeacherClass({ id }) {
   if (error && !g) return <div className="page"><button className="btn btn-ghost btn-sm" onClick={() => go('classes')}>← {t('All classes')}</button><div style={{ height: 14 }} /><Err>{error}</Err></div>;
   if (!g) return <div className="page"><Loading /></div>;
   const toReview = g.assignments.reduce((n, a) => n + (a.toReview || 0), 0);
-  const tabs = [['homework', `${t('Homework')}${toReview ? ` · ${toReview}` : ''}`], ['gradebook', t('Gradebook')], ['attendance', `${t('Attendance')}${g.unmarkedLessons ? ` · ${g.unmarkedLessons}` : ''}`], ['insights', t('Insights')], ['students', `${t('Students')} · ${g.memberCount}`], ['lessons', t('Lessons')], ['settings', t('Settings')]];
+  const tabs = [['homework', `${t('Homework')}${toReview ? ` · ${toReview}` : ''}`], ['exams', t('Exams')], ['gradebook', t('Gradebook')], ['attendance', `${t('Attendance')}${g.unmarkedLessons ? ` · ${g.unmarkedLessons}` : ''}`], ['insights', t('Insights')], ['students', `${t('Students')} · ${g.memberCount}`], ['lessons', t('Lessons')], ['settings', t('Settings')]];
   return (
     <div className="page" style={{ opacity: loading ? 0.85 : 1 }}>
       <button className="btn btn-plain btn-sm" style={{ paddingLeft: 0 }} onClick={() => go('classes')}>‹ {t('All classes')}</button>
@@ -82,6 +83,7 @@ export default function TeacherClass({ id }) {
       </div>
       <div style={{ margin: '20px 0 18px', overflowX: 'auto' }}><div className="seg">{tabs.map(([v, l]) => <button key={v} className={tab === v ? 'on' : ''} onClick={() => setTab(v)}>{l}</button>)}</div></div>
       {tab === 'homework' && <HomeworkTab gid={gid} group={g} reload={reload} preset={preset} clearPreset={() => setPreset(null)} onAssignSkill={assignSkill} />}
+      {tab === 'exams' && <ExamsTab group={g} />}
       {tab === 'attendance' && <AttendanceTab gid={gid} group={g} onOpenStudent={setReport} reload={reload} />}
       {tab === 'gradebook' && <Gradebook gid={gid} group={g} onOpenStudent={setReport} reload={reload} />}
       {tab === 'insights' && <InsightsTab gid={gid} group={g} onOpenStudent={setReport} onAssignSkill={assignSkill} />}

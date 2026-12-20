@@ -120,11 +120,12 @@ window.addEventListener('online', () => { if (state.phase === 'ready' && state.s
 // ---------- auth & bootstrap ----------
 function applyServerState(data) {
   const u = data.user;
+  if (data.activeExam) setQuestions([]);
   set((s) => ({
-    ...s, phase: 'ready',
+    ...s, phase: 'ready', activeExam: data.activeExam || null,
     user: { id: u.id, email: u.email, name: u.name, role: u.role, avatarUrl: u.avatarUrl, createdAt: u.createdAt },
     profile: profileFromUser(u, s.profile),
-    attempts: data.attempts, mistakes: data.mistakes, sessions: data.sessions, activity: data.activity, bookmarks: data.bookmarks || {},
+    attempts: data.attempts || {}, mistakes: data.mistakes || {}, sessions: data.sessions || [], activity: data.activity || [], bookmarks: data.bookmarks || {},
   }));
   lsSet(LANG_KEY, state.profile.lang);
   lsSet(THEME_KEY, state.profile.theme);
@@ -154,7 +155,9 @@ async function importLegacyProgress() {
 }
 
 async function bootstrap() {
-  const [data] = await Promise.all([api.get('/me/state'), loadBank()]);
+  const data = await api.get('/me/state');
+  if (data.activeExam) return applyServerState(data);
+  await loadBank();
   const empty = !Object.keys(data.attempts).length && !data.sessions.length;
   if (empty && await importLegacyProgress()) { applyServerState(await api.get('/me/state')); return; }
   applyServerState(data);
@@ -451,7 +454,7 @@ const DIFF_W = { easy: 0.8, medium: 1, hard: 1.25 };
 export function estimateScore(attempts, sessions) {
   const sec = { rw: { w: 0, c: 0, n: 0 }, math: { w: 0, c: 0, n: 0 } };
   for (const [qid, a] of Object.entries(attempts)) {
-    const q = getQuestion(qid); if (!q) continue;
+    const q = getQuestion(qid) || a.examMeta; if (!q) continue;
     const w = DIFF_W[q.difficulty] || 1;
     const p = sec[q.section]; p.w += w; p.n += 1; if (a.last) p.c += w;
   }
@@ -525,7 +528,7 @@ export function daysUntil(dateStr) {
 export function skillStats(attempts) {
   const out = {};
   for (const [qid, a] of Object.entries(attempts)) {
-    const q = getQuestion(qid); if (!q) continue;
+    const q = getQuestion(qid) || a.examMeta; if (!q) continue;
     const s = (out[q.skill] ||= { attempted: 0, correct: 0, answers: 0, correctAnswers: 0 });
     s.attempted += 1;
     if (a.last) s.correct += 1;

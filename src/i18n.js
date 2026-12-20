@@ -7,7 +7,8 @@ import RU_FEATURES from './i18n.features.ru';
 import RU_PLAN from './i18n.plan.ru';
 import RU_HOMEWORK from './i18n.homework.ru';
 
-const RU = { ...RU_HOMEWORK, ...RU_BASE, ...RU_CLASSES, ...RU_FEATURES, ...RU_PLAN, ...RU_TUTOR, ...RU_STUDY };
+import RU_EXAM, { examEnglish } from './i18n.exam.ru';
+const RU = { ...RU_EXAM, ...RU_HOMEWORK, ...RU_BASE, ...RU_CLASSES, ...RU_FEATURES, ...RU_PLAN, ...RU_TUTOR, ...RU_STUDY };
 
 // English strings are the keys; Russian translations live in i18n.ru.js.
 // Missing translations fall back to English (and are logged once in development).
@@ -38,7 +39,7 @@ const PLURALS = {
 
 export function makeT(lang) {
   const t = (s, vars) => {
-    if (lang !== 'ru' || !s) return format(s, vars);
+    if (lang !== 'ru' || !s) return format(Object.hasOwn(examEnglish, s) ? examEnglish[s] : s, vars);
     const tr = RU[s];
     if (tr == null && process.env.NODE_ENV !== 'production' && !missing.has(s)) { missing.add(s); console.debug('[i18n] missing ru:', s); }
     return format(tr ?? s, vars);

@@ -70,6 +70,10 @@ export async function request(method, path, opts = {}) {
     }
   }
   if (res.status === 401 && auth) { clearTokens(); onAuthLost(); }
+  if (res.status === 423) {
+    const { examId } = await res.clone().json();
+    if (examId) window.dispatchEvent(new CustomEvent('exam-lock', { detail: examId }));
+  }
   if (raw) return res;
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);

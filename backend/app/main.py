@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -8,10 +9,13 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
+from starlette.concurrency import run_in_threadpool
 
 from .config import get_settings
 from .database import Base, SessionLocal, engine, ensure_columns
 from .routers import admin, auth, classroom, content, me, plan, public, study, tutor
+from .routers import exams as exam_routes
+from .services import blueprint, exams
 from .services.seed import backfill_onboarding, ensure_admin, seed_content
 from .services.tutor_store import migrate_legacy
 
@@ -28,11 +32,17 @@ async def lifespan(app: FastAPI):
     ensure_columns(engine)
     with SessionLocal() as db:
         seed_content(db)
+        blueprint.reserve(db)
         backfill_onboarding(db)
         ensure_admin(db)
         migrate_legacy(db)
     log.info("Raven SAT API ready (db=%s)", "sqlite" if s.is_sqlite else "postgres")
-    yield
+    task = asyncio.create_task(exams.scheduler())
+    try:
+        yield
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 def create_app() -> FastAPI:
@@ -47,6 +57,15 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
+        path = request.url.path.rstrip("/")
+        token = request.headers.get("authorization", "").split()
+        if path.startswith("/api/") and len(token) == 2 and token[0].lower() == "bearer" and path not in (
+            "/api/auth/logout", "/api/auth/refresh", "/api/me/state"
+        ):
+            locked = await run_in_threadpool(exams.check_lock, token[1], path)
+            if locked:
+                return JSONResponse({"detail": "exam_in_progress", "examId": locked}, status_code=423,
+                                    headers={"Cache-Control": "no-store"})
         resp = await call_next(request)
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("X-Frame-Options", "DENY")
@@ -60,7 +79,7 @@ def create_app() -> FastAPI:
         log.exception("Unhandled error on %s %s", request.method, request.url.path)
         return JSONResponse({"detail": "Internal server error"}, status_code=500)
 
-    for r in (auth.router, me.router, content.router, public.router, study.router, tutor.router, classroom.teacher, classroom.student, classroom.files, plan.router, admin.router):
+    for r in (exam_routes.router, auth.router, me.router, content.router, public.router, study.router, tutor.router, classroom.teacher, classroom.student, classroom.files, plan.router, admin.router):
         app.include_router(r)
 
     @app.get("/api/health", tags=["system"])

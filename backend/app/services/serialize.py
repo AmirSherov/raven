@@ -38,6 +38,21 @@ def full_state(db: Session, user: User) -> dict:
         for a in db.scalars(select(Attempt).where(Attempt.user_id == user.id))
     }
     mistakes = {m.question_id: {"response": m.response, "at": ms(m.at)} for m in db.scalars(select(Mistake).where(Mistake.user_id == user.id))}
+    # The exam ledger is private until publication. Never turn a reserved
+    # question into a clickable practice mistake or include its answer key.
+    from ..models.exam import Exam, ExamItem, Participant
+    rows = db.execute(select(ExamItem.question_id, ExamItem.slot, Exam.results_published_at)
+        .join(Exam, Exam.id==ExamItem.exam_id)
+        .join(Participant, (Participant.exam_id==Exam.id) & (Participant.user_id==ExamItem.user_id))
+        .where(ExamItem.user_id==user.id, Participant.rank.is_not(None), ExamItem.answer.is_not(None))
+        .order_by(Exam.starts_at))
+    metadata = {qid: (slot, published) for qid,slot,published in rows}
+    for qid,(slot,published) in metadata.items():
+        mistakes.pop(qid,None)
+        if not published:
+            attempts.pop(qid,None)
+        elif qid in attempts:
+            attempts[qid]["examMeta"] = {k:slot[k] for k in ("section","skill","difficulty")}
     activity = [d.isoformat() for d in db.scalars(select(ActivityDay.day).where(ActivityDay.user_id == user.id).order_by(ActivityDay.day.desc()).limit(400))][::-1]
     sessions = db.scalars(
         select(TestSession).where(TestSession.user_id == user.id).order_by(TestSession.updated_at.desc()).limit(SESSION_LIMIT)

@@ -32,11 +32,11 @@ def question_to_client(q: Question) -> dict:
 
 def bank_payload(db: Session) -> tuple[bytes, str]:
     """All active questions as JSON bytes + ETag. Rebuilt only when the question table changes."""
-    count, last = db.execute(select(func.count(Question.id), func.max(Question.updated_at)).where(Question.is_active)).one()
+    count, last = db.execute(select(func.count(Question.id), func.max(Question.updated_at)).where(Question.is_active, Question.exam_only.is_not(True))).one()
     stamp = (count, last.isoformat() if last else None)
     with _lock:
         if _cache["stamp"] != stamp:
-            rows = db.scalars(select(Question).where(Question.is_active).order_by(Question.skill_id, Question.number, Question.id)).all()
+            rows = db.scalars(select(Question).where(Question.is_active, Question.exam_only.is_not(True)).order_by(Question.skill_id, Question.number, Question.id)).all()
             body = json.dumps({"questions": [question_to_client(q) for q in rows]}, separators=(",", ":"), ensure_ascii=False).encode()
             _cache.update(stamp=stamp, body=body, etag='"' + hashlib.sha1(body).hexdigest()[:20] + '"')
         return _cache["body"], _cache["etag"]

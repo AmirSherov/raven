@@ -28,6 +28,8 @@ def current_user(
     user = db.get(User, uid)
     if not user or not user.is_active:
         raise unauthorized
+    if not user.is_staff:
+        db.info["practice_only"] = True
     return user
 
 
