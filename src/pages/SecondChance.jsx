@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { useStore, updateSession, recordAnswer, setSessionAnswer } from '../store';
+import { useStore, updateSession, finishSession, setSessionAnswer } from '../store';
 import { getQuestion, isCorrect } from '../data/bank';
 import { go } from '../router';
-import { Passage, Choices, Explanation, QuestionMeta, questionToText } from '../components/QuestionView';
+import { Passage, Choices, Explanation, QuestionMeta } from '../components/QuestionView';
 import { useT } from '../i18n';
 
 /**
@@ -28,13 +28,11 @@ export default function SecondChance({ id }) {
   const blocked = prev[q.id] != null && prev[q.id] !== '' ? (q.type === 'spr' ? [prev[q.id]] : [Number(prev[q.id])]) : [];
 
   const check = () => {
-    for (const x of qs) recordAnswer(x.id, session.answers[x.id]);
-    updateSession(id, { stage: 'checked', status: 'done', finishedAt: Date.now() });
+    finishSession(id, { stage: 'checked' });
     setIdx(0);
   };
   const askTutor = () => {
-    sessionStorage.setItem('raven-tutor-draft', `Can you explain this SAT question step by step? I answered ${q.type === 'spr' ? resp : String.fromCharCode(65 + Number(resp))}.\n\n${questionToText(q)}`);
-    go('tutor');
+    go(`tutor?q=${encodeURIComponent(q.id)}${resp != null && resp !== '' ? `&a=${encodeURIComponent(resp)}` : ''}`);
   };
 
   const status = (x) => {

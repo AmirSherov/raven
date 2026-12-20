@@ -5,7 +5,7 @@ import { allQuestions, filterQuestions, isCorrect, getQuestion } from '../data/b
 import { DOMAINS, skillIndex } from '../data/taxonomy';
 import { go } from '../router';
 
-import { Passage, Choices, Explanation, QuestionMeta, questionToText } from '../components/QuestionView';
+import { Passage, Choices, Explanation, QuestionMeta } from '../components/QuestionView';
 import { Icon } from '../components/Icons';
 
 const PAGE = 30;
@@ -17,8 +17,7 @@ function QuestionModal({ q, onClose, onNext }) {
   const ok = checked && isCorrect(q, resp);
   const check = () => { recordAnswer(q.id, resp); setChecked(true); };
   const askTutor = () => {
-    sessionStorage.setItem('raven-tutor-draft', `Can you explain this SAT question step by step?\n\n${questionToText(q)}`);
-    go('tutor');
+    go(`tutor?q=${encodeURIComponent(q.id)}${resp != null && resp !== '' ? `&a=${encodeURIComponent(resp)}` : ''}`);
   };
   return (
     <div className="modal-back" onClick={onClose}>

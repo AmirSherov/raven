@@ -1,5 +1,8 @@
 import { useStore } from './store';
-import RU from './i18n.ru';
+import RU_BASE from './i18n.ru';
+import RU_CLASSES from './i18n.classes.ru';
+
+const RU = { ...RU_BASE, ...RU_CLASSES };
 
 // English strings are the keys; Russian translations live in i18n.ru.js.
 // Missing translations fall back to English (and are logged once in development).
@@ -24,6 +27,7 @@ const PLURALS = {
   mistake: { en: ['mistake', 'mistakes'], ru: ['ошибка', 'ошибки', 'ошибок'] },
   test: { en: ['test', 'tests'], ru: ['тест', 'теста', 'тестов'] },
   skill: { en: ['skill', 'skills'], ru: ['навык', 'навыка', 'навыков'] },
+  student: { en: ['student', 'students'], ru: ['ученик', 'ученика', 'учеников'] },
   min: { en: ['min', 'min'], ru: ['мин', 'мин', 'мин'] },
 };
 

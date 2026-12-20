@@ -1,0 +1,50 @@
+# Raven SAT on a single VPS:   cp .env.example .env   (edit it)   &&   docker compose up -d --build
+services:
+  raven:
+    build: .
+    image: raven-sat:latest
+    container_name: raven-sat
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      # Free AI models through the gpt4free gateway below (set G4F_BASE_URL empty in .env to turn it off).
+      G4F_BASE_URL: ${G4F_BASE_URL-http://g4f:8080/v1}
+    depends_on:
+      - g4f
+    ports:
+      - "${PORT:-8000}:8000"   # put nginx/Caddy in front for HTTPS, or use the "https" profile below
+    volumes:
+      - raven-data:/data       # database, avatars and the generated signing key live here
+    security_opt:
+      - no-new-privileges:true
+
+  # gpt4free: OpenAI-compatible gateway to free models, used by the AI tutor. Not exposed to the internet.
+  g4f:
+    image: hlohaus789/g4f:latest-slim
+    container_name: raven-g4f
+    restart: unless-stopped
+    shm_size: "512m"
+    security_opt:
+      - no-new-privileges:true
+
+  # Optional automatic HTTPS (Let's Encrypt):  DOMAIN=sat.example.com docker compose --profile https up -d
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on: [raven]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to raven:8000
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  raven-data:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,71 @@
+import { useEffect, useState } from 'react';
+import { api } from '../../api';
+import { go } from '../../router';
+import { useT } from '../../i18n';
+import GroupForm from './GroupForm';
+import HomeworkTab from './Homework';
+import LessonsTab from './Lessons';
+import StudentsTab from './Students';
+import { Err, Loading, fmtWhen, scheduleText, useAsync } from './shared';
+
+function Settings({ gid, group, reload }) {
+  const t = useT();
+  const [saved, setSaved] = useState(false);
+  const [err, setErr] = useState('');
+  const archive = async () => {
+    if (!window.confirm(group.isArchived ? t('Restore this group?') : t('Archive this group? Students will no longer see it, but nothing is deleted.'))) return;
+    try { await api.patch(`/groups/${gid}`, { isArchived: !group.isArchived }); group.isArchived ? reload() : go('classes'); } catch (e) { setErr(e.message); }
+  };
+  const remove = async () => {
+    if (!window.confirm(t('Permanently delete “{name}” with all its lessons, homework and files?', { name: group.name }))) return;
+    try { await api.del(`/groups/${gid}`); go('classes'); } catch (e) { setErr(e.message); }
+  };
+  return (
+    <div className="card" style={{ maxWidth: 720 }}>
+      <GroupForm key={group.id} initial={group} submitLabel={t('Save changes')} onCancel={reload}
+        onSubmit={async (f) => {
+          await api.patch(`/groups/${gid}`, { name: f.name, description: f.description, color: f.color, schedule: f.schedule, timezone: f.timezone, meetingUrl: f.meetingUrl });
+          setSaved(true); setTimeout(() => setSaved(false), 2500); reload();
+        }} />
+      {saved && <div className="form-ok">{t('Saved')}</div>}
+      <hr style={{ border: 0, borderTop: '1px solid var(--hairline)', margin: '22px 0' }} />
+      <Err>{err}</Err>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        <button className="btn btn-ghost" onClick={archive}>{group.isArchived ? t('Restore group') : t('Archive group')}</button>
+        <button className="btn btn-ghost" style={{ color: 'var(--bad)' }} onClick={remove}>{t('Delete group')}</button>
+      </div>
+    </div>
+  );
+}
+
+export default function TeacherClass({ id }) {
+  const t = useT();
+  const gid = Number(id);
+  const [tab, setTab] = useState(() => sessionStorage.getItem('raven-class-tab') || 'homework');
+  useEffect(() => { try { sessionStorage.setItem('raven-class-tab', tab); } catch { /* ignore */ } }, [tab]);
+  const { data: g, error, reload, loading } = useAsync(() => api.get(`/groups/${gid}`), [gid]);
+  if (error && !g) return <div className="page"><button className="btn btn-ghost btn-sm" onClick={() => go('classes')}>← {t('All classes')}</button><div style={{ height: 14 }} /><Err>{error}</Err></div>;
+  if (!g) return <div className="page"><Loading /></div>;
+  const tabs = [['homework', t('Homework')], ['lessons', t('Lessons')], ['students', `${t('Students')} · ${g.memberCount}`], ['settings', t('Settings')]];
+  return (
+    <div className="page" style={{ opacity: loading ? 0.85 : 1 }}>
+      <button className="btn btn-ghost btn-sm" onClick={() => go('classes')}>← {t('All classes')}</button>
+      <div className={`class-hero gc-${g.color}`} style={{ marginTop: 14 }}>
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <h1 className="title" style={{ fontSize: 32 }}>{g.name}{g.isArchived && <span className="chip" style={{ marginLeft: 12, verticalAlign: 'middle' }}>{t('Archived')}</span>}</h1>
+          {g.description && <p className="subtitle" style={{ fontSize: 15 }}>{g.description}</p>}
+          <div className="class-meta"><span>{scheduleText(t, g.schedule)}</span>{g.schedule.length > 0 && <span className="muted">({g.timezone.replace(/_/g, ' ')})</span>}</div>
+        </div>
+        <div className="class-next">
+          <small>{t('Next lesson')}</small>
+          {g.nextLesson ? <><b>{fmtWhen(t, g.nextLesson.startsAt)}</b>{g.nextLesson.title && <span>{g.nextLesson.title}</span>}{g.nextLesson.meetingUrl && <a className="btn btn-gold btn-sm" href={g.nextLesson.meetingUrl} target="_blank" rel="noopener noreferrer">{t('Open lesson link')}</a>}</> : <b>—</b>}
+        </div>
+      </div>
+      <div style={{ margin: '20px 0 18px', overflowX: 'auto' }}><div className="seg">{tabs.map(([v, l]) => <button key={v} className={tab === v ? 'on' : ''} onClick={() => setTab(v)}>{l}</button>)}</div></div>
+      {tab === 'homework' && <HomeworkTab gid={gid} group={g} reload={reload} />}
+      {tab === 'lessons' && <LessonsTab gid={gid} group={g} reload={reload} />}
+      {tab === 'students' && <StudentsTab gid={gid} group={g} reload={reload} />}
+      {tab === 'settings' && <Settings gid={gid} group={g} reload={reload} />}
+    </div>
+  );
+}

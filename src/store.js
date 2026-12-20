@@ -1,38 +1,44 @@
 import { useSyncExternalStore } from 'react';
-import { getQuestion, isCorrect } from './data/bank';
+import { api, ApiError, clearTokens, getTokens, setAuthLostHandler, setTokens, TOKENS_STORAGE_KEY } from './api';
+import { getQuestion, isCorrect, setQuestions } from './data/bank';
 
-const KEY = 'raven-sat-v1';
+// ---------------------------------------------------------------------------
+// Client state mirrors the server database. Every change is applied locally first (instant UI) and then
+// written to the API through a serial queue, so the order of writes is preserved and nothing is lost on a
+// flaky connection. The server re-grades answers and tests; it is the source of truth.
+// ---------------------------------------------------------------------------
+
 const today = () => new Date().toISOString().slice(0, 10);
+const LANG_KEY = 'raven-lang';
+const THEME_KEY = 'raven-theme';
+const LEGACY_KEY = 'raven-sat-v1';
 
-const DEFAULT = {
-  profile: { name: 'Student', goal: 1500, examDate: defaultExamDate(), region: 'US' },
-  attempts: {},   // qid -> { correct, count, last, lastAt }
-  mistakes: {},   // qid -> { response, at }
-  sessions: [],   // practice tests
-  activity: [],   // ISO dates with practice
-  tutor: [],      // chat history
-};
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* ignore */ } };
 
 function defaultExamDate() {
   const d = new Date(); d.setDate(d.getDate() + 90);
   return d.toISOString().slice(0, 10);
 }
 
-function load() {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return DEFAULT;
-    const s = JSON.parse(raw);
-    return { ...DEFAULT, ...s, profile: { ...DEFAULT.profile, ...s.profile } };
-  } catch { return DEFAULT; }
-}
+const guessLang = () => lsGet(LANG_KEY) || ((navigator.language || '').toLowerCase().startsWith('ru') ? 'ru' : 'en');
 
-let state = load();
+const EMPTY = () => ({
+  phase: 'boot', // boot → anon | ready
+  user: null,    // { id, email, name, role, avatarUrl, createdAt }
+  profile: { name: '', goal: 1500, examDate: defaultExamDate(), region: 'US', lang: guessLang(), theme: lsGet(THEME_KEY) || undefined },
+  attempts: {},  // qid -> { count, correctCount, last, lastAt }
+  mistakes: {},  // qid -> { response, at }
+  sessions: [],
+  activity: [],  // ISO dates with practice
+  sync: { pending: 0, error: null },
+});
+
+let state = EMPTY();
 const listeners = new Set();
 
 function set(updater) {
   state = typeof updater === 'function' ? updater(state) : { ...state, ...updater };
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.warn('Could not save progress', e); }
   listeners.forEach((l) => l());
 }
 
@@ -41,8 +47,204 @@ export function useStore(selector = (s) => s) {
 }
 export const getState = () => state;
 
-// ---------- actions ----------
-export function updateProfile(patch) { set((s) => ({ ...s, profile: { ...s.profile, ...patch } })); }
+// ---------- server write queue ----------
+const queue = [];
+let running = false;
+let idleWaiters = [];
+const keyed = new Map(); // key -> { timer, run } — coalesces rapid edits (typing, sliders)
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const setSync = (patch) => set((s) => ({ ...s, sync: { ...s.sync, ...patch } }));
+
+async function runTask(task) {
+  for (let attempt = 0; ; attempt++) {
+    try { await task(); setSync({ error: null }); return; }
+    catch (e) {
+      if (e instanceof ApiError && e.status === 0 && attempt < 6) { setSync({ error: 'offline' }); await sleep(Math.min(1000 * 2 ** attempt, 15000)); continue; }
+      if (e instanceof ApiError && e.status === 401) return; // signed out: nothing to save to
+      console.warn('Save failed', e);
+      setSync({ error: e instanceof ApiError && e.status === 0 ? 'offline' : 'failed' });
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500) resync(); // our copy disagrees with the server: reload it
+      return;
+    }
+  }
+}
+
+async function pump() {
+  if (running) return;
+  running = true;
+  while (queue.length) {
+    const task = queue.shift();
+    await runTask(task);
+    setSync({ pending: queue.length });
+  }
+  running = false;
+  idleWaiters.forEach((r) => r()); idleWaiters = [];
+}
+
+function enqueue(task) {
+  queue.push(task);
+  setSync({ pending: queue.length + (running ? 1 : 0) });
+  pump();
+}
+
+function schedule(key, run, delay = 400) {
+  const prev = keyed.get(key);
+  if (prev) clearTimeout(prev.timer);
+  const entry = { run, timer: setTimeout(() => flushKey(key), delay) };
+  keyed.set(key, entry);
+  setSync({ pending: queue.length + keyed.size + (running ? 1 : 0) });
+}
+
+function flushKey(key) {
+  const e = keyed.get(key);
+  if (!e) return;
+  clearTimeout(e.timer); keyed.delete(key);
+  enqueue(e.run);
+}
+
+/** Resolves once every queued/debounced write has reached the server. */
+export function flushWrites() {
+  [...keyed.keys()].forEach(flushKey);
+  if (!running && !queue.length) return Promise.resolve();
+  return new Promise((r) => idleWaiters.push(r));
+}
+
+window.addEventListener('beforeunload', (e) => {
+  if (keyed.size || queue.length || running) { [...keyed.keys()].forEach(flushKey); e.preventDefault(); e.returnValue = ''; }
+});
+window.addEventListener('online', () => { if (state.phase === 'ready' && state.sync.error) resync(); });
+
+// ---------- auth & bootstrap ----------
+function applyServerState(data) {
+  const u = data.user;
+  set((s) => ({
+    ...s, phase: 'ready',
+    user: { id: u.id, email: u.email, name: u.name, role: u.role, avatarUrl: u.avatarUrl, createdAt: u.createdAt },
+    profile: profileFromUser(u, s.profile),
+    attempts: data.attempts, mistakes: data.mistakes, sessions: data.sessions, activity: data.activity,
+  }));
+  lsSet(LANG_KEY, state.profile.lang);
+  lsSet(THEME_KEY, state.profile.theme);
+}
+
+function profileFromUser(u, prev) {
+  const p = u.profile;
+  return { name: u.name, goal: p.goal, examDate: p.examDate || prev.examDate || defaultExamDate(), region: p.region, lang: p.lang, theme: p.theme || undefined };
+}
+
+async function loadBank() {
+  const data = await api.get('/questions');
+  setQuestions(data.questions);
+}
+
+async function importLegacyProgress() {
+  const raw = lsGet(LEGACY_KEY);
+  if (!raw) return false;
+  lsSet(LEGACY_KEY, null);
+  try {
+    const old = JSON.parse(raw);
+    if (!Object.keys(old.attempts || {}).length && !(old.sessions || []).length) return false;
+    lsSet(LEGACY_KEY + '-imported', raw); // keep a copy of what was uploaded
+    await api.post('/me/import', { profile: old.profile || {}, attempts: old.attempts || {}, mistakes: old.mistakes || {}, sessions: old.sessions || [], activity: old.activity || [] });
+    return true;
+  } catch (e) { console.warn('Legacy import skipped', e); return false; }
+}
+
+async function bootstrap() {
+  const [data] = await Promise.all([api.get('/me/state'), loadBank()]);
+  const empty = !Object.keys(data.attempts).length && !data.sessions.length;
+  if (empty && await importLegacyProgress()) { applyServerState(await api.get('/me/state')); return; }
+  applyServerState(data);
+}
+
+// Reload the server's view once all pending writes are done (never overwrite unsent local edits).
+export function resync() {
+  if (state.phase !== 'ready') return;
+  enqueue(async () => {
+    const data = await api.get('/me/state');
+    if (!keyed.size && !queue.length) applyServerState(data);
+  });
+}
+
+function toAnon() {
+  keyed.forEach((e) => clearTimeout(e.timer)); keyed.clear(); queue.length = 0;
+  setQuestions([]);
+  const lang = state.profile.lang;
+  state = { ...EMPTY(), phase: 'anon', profile: { ...EMPTY().profile, lang } };
+  listeners.forEach((l) => l());
+}
+
+export async function initAuth() {
+  setAuthLostHandler(toAnon);
+  window.addEventListener('storage', (e) => { // sign-out (or sign-in) in another tab
+    if (e.key !== TOKENS_STORAGE_KEY) return;
+    if (!e.newValue && state.phase === 'ready') toAnon();
+    else if (e.newValue && state.phase === 'anon') initAuth();
+  });
+  if (!getTokens()?.refreshToken) { toAnon(); return; }
+  try { await bootstrap(); }
+  catch (e) {
+    if (e instanceof ApiError && e.status === 0) { set({ phase: 'offline' }); return; }
+    if (e instanceof ApiError && e.status === 401) { clearTokens(); toAnon(); return; }
+    console.error(e); set({ phase: 'offline' });
+  }
+}
+
+async function authenticate(path, body) {
+  const data = await api.post(path, body, { auth: false });
+  setTokens(data);
+  await bootstrap();
+}
+export const login = (email, password) => authenticate('/auth/login', { email, password });
+export const register = (name, email, password) => authenticate('/auth/register', { name, email, password, lang: state.profile.lang });
+
+export async function logout() {
+  const t = getTokens();
+  await flushWrites().catch(() => {});
+  if (t?.refreshToken) await api.post('/auth/logout', { refreshToken: t.refreshToken }, { auth: false }).catch(() => {});
+  clearTokens();
+  toAnon();
+}
+
+export async function changePassword(currentPassword, newPassword) {
+  const data = await api.post('/auth/change-password', { currentPassword, newPassword });
+  setTokens(data);
+}
+
+export async function deleteAccount(password) {
+  await api.post('/me/delete', { password });
+  clearTokens();
+  toAnon();
+}
+
+export async function uploadAvatar(file) {
+  const form = new FormData(); form.append('file', file);
+  const u = await api.upload('/me/avatar', form);
+  set((s) => ({ ...s, user: { ...s.user, avatarUrl: u.avatarUrl } }));
+}
+export async function removeAvatar() {
+  const u = await api.del('/me/avatar');
+  set((s) => ({ ...s, user: { ...s.user, avatarUrl: u.avatarUrl } }));
+}
+
+// ---------- profile ----------
+let profileDirty = {};
+export function updateProfile(patch) {
+  set((s) => ({ ...s, profile: { ...s.profile, ...patch }, user: s.user && patch.name != null ? { ...s.user, name: patch.name } : s.user }));
+  if ('lang' in patch) lsSet(LANG_KEY, patch.lang);
+  if ('theme' in patch) lsSet(THEME_KEY, patch.theme);
+  if (state.phase !== 'ready') return;
+  profileDirty = { ...profileDirty, ...patch };
+  schedule('profile', async () => {
+    const d = profileDirty; profileDirty = {};
+    const body = {};
+    for (const k of ['goal', 'examDate', 'region', 'lang']) if (k in d && d[k]) body[k] = d[k];
+    if ('theme' in d) body.theme = d.theme || null;
+    if ('name' in d && d.name.trim()) body.name = d.name.trim();
+    if (Object.keys(body).length) await api.patch('/me', body);
+  }, 600);
+}
 
 // Theme: the saved choice, or the device setting until the student picks one.
 const systemTheme = () => (window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
@@ -53,61 +255,89 @@ export function applyTheme(theme) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f5f5f7' : '#000000');
 }
 
+// ---------- practice ledger ----------
 function markActive(s) {
   const t = today();
   return s.activity.includes(t) ? s.activity : [...s.activity, t].slice(-400);
 }
 
-// Record an answer to the attempts/mistakes ledger.
+function applyLocalAnswer(s, qid, response, ok) {
+  const prev = s.attempts[qid] || { count: 0, correctCount: 0 };
+  const attempts = { ...s.attempts, [qid]: { count: prev.count + 1, correctCount: prev.correctCount + (ok ? 1 : 0), last: ok, lastAt: Date.now() } };
+  const mistakes = { ...s.mistakes };
+  if (ok) delete mistakes[qid]; else mistakes[qid] = { response: response ?? null, at: Date.now() };
+  return { ...s, attempts, mistakes, activity: markActive(s) };
+}
+
+// Record one answer (question bank "Check").
 export function recordAnswer(qid, response) {
   const q = getQuestion(qid);
   if (!q) return false;
   const ok = isCorrect(q, response);
-  set((s) => {
-    const prev = s.attempts[qid] || { count: 0, correctCount: 0 };
-    const attempts = { ...s.attempts, [qid]: { count: prev.count + 1, correctCount: prev.correctCount + (ok ? 1 : 0), last: ok, lastAt: Date.now() } };
-    const mistakes = { ...s.mistakes };
-    if (ok) delete mistakes[qid]; else mistakes[qid] = { response, at: Date.now() };
-    return { ...s, attempts, mistakes, activity: markActive(s) };
-  });
+  set((s) => applyLocalAnswer(s, qid, response, ok));
+  enqueue(() => api.post('/progress/answer', { questionId: qid, response: response ?? null }));
   return ok;
 }
 
+// ---------- sessions ----------
+const newId = () => 's' + [...crypto.getRandomValues(new Uint8Array(7))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
 export function createSession(config, qids) {
-  const id = 's' + Date.now().toString(36);
-  const session = {
-    id, config, qids, answers: {}, flagged: [], eliminated: {}, current: 0,
-    elapsed: 0, status: 'in_progress', startedAt: Date.now(), updatedAt: Date.now(),
-  };
+  const id = newId();
+  const now = Date.now();
+  const session = { id, config, qids, answers: {}, flagged: [], eliminated: {}, current: 0, elapsed: 0, status: 'in_progress', stage: null, score: null, startedAt: now, updatedAt: now };
   set((s) => ({ ...s, sessions: [session, ...s.sessions].slice(0, 200), activity: markActive(s) }));
+  enqueue(() => api.post('/sessions', { id, config, qids }));
   return id;
 }
 
+const mapSession = (id, fn) => set((s) => ({ ...s, sessions: s.sessions.map((x) => (x.id === id ? fn(x) : x)) }));
+
+// Navigation/timer/stage changes. Other fields (status, finishedAt) are server-owned and set by finishSession.
 export function updateSession(id, patch) {
-  set((s) => ({ ...s, sessions: s.sessions.map((x) => (x.id === id ? { ...x, ...patch, updatedAt: Date.now() } : x)) }));
+  mapSession(id, (x) => ({ ...x, ...patch, updatedAt: Date.now() }));
+  const body = {};
+  for (const k of ['current', 'elapsed', 'stage']) if (k in patch && patch[k] != null) body[k] = patch[k];
+  if (!Object.keys(body).length) return;
+  const key = 'sess:' + id;
+  const merged = { ...(keyedBodies.get(key) || {}), ...body };
+  keyedBodies.set(key, merged);
+  schedule(key, async () => { const b = keyedBodies.get(key); keyedBodies.delete(key); if (b) await api.patch('/sessions/' + id, b); }, 1500);
+}
+const keyedBodies = new Map();
+
+function patchQuestion(id, qid, body) {
+  const key = `q:${id}:${qid}`;
+  const merged = { ...(keyedBodies.get(key) || {}), ...body };
+  keyedBodies.set(key, merged);
+  schedule(key, async () => { const b = keyedBodies.get(key); keyedBodies.delete(key); if (b) await api.put(`/sessions/${id}/questions/${qid}`, b); }, 350);
 }
 
 // Merge into nested session maps against the latest state (never a stale render closure).
 export function setSessionAnswer(id, qid, value) {
-  set((s) => ({ ...s, sessions: s.sessions.map((x) => (x.id === id ? { ...x, answers: { ...x.answers, [qid]: value }, updatedAt: Date.now() } : x)) }));
+  mapSession(id, (x) => ({ ...x, answers: { ...x.answers, [qid]: value }, updatedAt: Date.now() }));
+  patchQuestion(id, qid, { answer: value === '' || value == null ? null : String(value) });
 }
 export function toggleSessionFlag(id, qid) {
-  set((s) => ({ ...s, sessions: s.sessions.map((x) => (x.id === id ? { ...x, flagged: x.flagged.includes(qid) ? x.flagged.filter((f) => f !== qid) : [...x.flagged, qid] } : x)) }));
+  const cur = state.sessions.find((x) => x.id === id);
+  if (!cur) return;
+  const flagged = !cur.flagged.includes(qid);
+  mapSession(id, (x) => ({ ...x, flagged: flagged ? [...x.flagged, qid] : x.flagged.filter((f) => f !== qid) }));
+  patchQuestion(id, qid, { flagged });
 }
 export function toggleEliminated(id, qid, i) {
-  set((s) => ({
-    ...s,
-    sessions: s.sessions.map((x) => {
-      if (x.id !== id) return x;
-      const cur = new Set(x.eliminated?.[qid] || []);
-      cur.has(i) ? cur.delete(i) : cur.add(i);
-      return { ...x, eliminated: { ...x.eliminated, [qid]: [...cur] } };
-    }),
-  }));
+  const cur = state.sessions.find((x) => x.id === id);
+  if (!cur) return;
+  const set1 = new Set(cur.eliminated?.[qid] || []);
+  set1.has(i) ? set1.delete(i) : set1.add(i);
+  const list = [...set1].sort();
+  mapSession(id, (x) => ({ ...x, eliminated: { ...x.eliminated, [qid]: list } }));
+  patchQuestion(id, qid, { eliminated: list });
 }
 
 export function deleteSession(id) {
   set((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== id) }));
+  enqueue(() => api.del('/sessions/' + id));
 }
 
 const WEIGHT = { easy: 1, medium: 1.3, hard: 1.6 };
@@ -129,25 +359,34 @@ export function scoreSession(session) {
   return { rw, math, total, correct: per.rw.c + per.math.c, count: per.rw.n + per.math.n };
 }
 
-export function finishSession(id) {
+/** Finish a test (or a mistake review, which only updates the ledger). The server grades it again and its copy wins. */
+export function finishSession(id, { stage } = {}) {
   const session = state.sessions.find((x) => x.id === id);
-  if (!session) return;
-  // Retry (second-chance) sessions only update the ledger; they don't count toward score history.
-  for (const qid of session.qids) recordAnswer(qid, session.answers[qid]);
-  const score = scoreSession(session);
-  updateSession(id, { status: 'done', finishedAt: Date.now(), score });
-}
-
-export function addTutorMessage(msg) {
-  // Keep screenshots only on the newest few messages so localStorage doesn't fill up.
-  set((s) => {
-    const list = [...s.tutor, { ...msg, at: Date.now() }].slice(-60);
-    return { ...s, tutor: list.map((m, i) => (i < list.length - 4 && m.image ? { ...m, image: undefined, text: m.text + ' [screenshot]' } : m)) };
+  if (!session || session.status === 'done') return;
+  const retry = session.config.mode === 'retry';
+  set((s) => session.qids.reduce((acc, qid) => {
+    const q = getQuestion(qid);
+    return q ? applyLocalAnswer(acc, qid, session.answers[qid], isCorrect(q, session.answers[qid])) : acc;
+  }, s));
+  const patch = { status: 'done', finishedAt: Date.now(), ...(stage ? { stage } : {}), ...(retry ? {} : { score: scoreSession(session) }) };
+  mapSession(id, (x) => ({ ...x, ...patch, updatedAt: Date.now() }));
+  const key = 'sess:' + id;
+  const elapsed = keyedBodies.get(key)?.elapsed ?? session.elapsed;
+  keyedBodies.delete(key);
+  const entry = keyed.get(key); if (entry) { clearTimeout(entry.timer); keyed.delete(key); }
+  [...keyed.keys()].filter((k) => k.startsWith(`q:${id}:`)).forEach(flushKey);
+  enqueue(async () => {
+    const done = await api.post(`/sessions/${id}/finish`, { elapsed, ...(stage ? { stage } : {}) });
+    mapSession(id, () => done);
+    resync(); // pick up the server's view of attempts/mistakes
   });
 }
-export function clearTutor() { set((s) => ({ ...s, tutor: [] })); }
 
-export function resetAll() { set(DEFAULT); }
+
+export function resetAll() {
+  set((s) => ({ ...s, attempts: {}, mistakes: {}, sessions: [], activity: [] }));
+  enqueue(() => api.del('/me/progress'));
+}
 
 // ---------- derived ----------
 export function streak(activity) {

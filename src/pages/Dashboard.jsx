@@ -6,6 +6,7 @@ import { LineChart, Ring, Heatmap } from '../components/Charts';
 import { Icon } from '../components/Icons';
 import { allQuestions } from '../data/bank';
 import { skillIndex } from '../data/taxonomy';
+import ClassesDashboardCard from './classes/DashboardCard';
 import photo1 from '../assets/student-1.jpg';
 
 export default function Dashboard() {
@@ -55,6 +56,8 @@ export default function Dashboard() {
           <img src={photo1} alt={t('Student studying in a black hoodie')} />
         </div>
       </section>
+
+      {s.user?.role === 'student' && <ClassesDashboardCard />}
 
       <div className="grid g4" style={{ marginTop: 16 }}>
         <div className="card gold" style={{ display: 'flex', gap: 16, alignItems: 'center' }}>

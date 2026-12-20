@@ -1,4 +1,4 @@
-import { buildChoices } from './rng';
+import { buildChoices } from '../../src/data/rng';
 import { NAMES, PLACES } from './contexts';
 
 // ---------------------------------------------------------------------------

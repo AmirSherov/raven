@@ -4,3 +4,10 @@ dist/
 .env.local
 .vercel
 .claude/
+backend/.venv/
+backend/.data/
+backend/static/
+__pycache__/
+.pytest_cache/
+*.pyc
+.dist-tmp/

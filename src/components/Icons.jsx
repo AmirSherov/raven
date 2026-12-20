@@ -21,3 +21,12 @@ export const Icon = {
   close: (p) => <svg {...base} {...p}><path d="M6 6l12 12M18 6L6 18" /></svg>,
   strike: (p) => <svg {...base} {...p}><path d="M4 12h16" /><path d="M7 6h10M7 18h10" opacity=".4" /></svg>,
 };
+
+Object.assign(Icon, {
+  admin: (p) => <svg {...base} {...p}><path d="M12 3l8 3v6c0 4.5-3.2 8.2-8 9-4.8-.8-8-4.5-8-9V6l8-3Z" /><path d="M9 12l2 2 4-4" /></svg>,
+  logout: (p) => <svg {...base} {...p}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>,
+  camera: (p) => <svg {...base} {...p}><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z" /><circle cx="12" cy="13" r="3.5" /></svg>,
+  users: (p) => <svg {...base} {...p}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6" /></svg>,
+  eye: (p) => <svg {...base} {...p}><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>,
+  check: (p) => <svg {...base} {...p}><path d="M5 12.5l4.5 4.5L19 7" /></svg>,
+});

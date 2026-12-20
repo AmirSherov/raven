@@ -1,17 +1,6 @@
 const path = require('path');
-const fs = require('fs');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 const MiniCssExtractPlugin = require('mini-css-extract-plugin');
-
-// Load .env.local / .env for the local /api/tutor middleware (Vercel injects env vars in production).
-for (const file of ['.env.local', '.env']) {
-  const p = path.join(__dirname, file);
-  if (!fs.existsSync(p)) continue;
-  for (const line of fs.readFileSync(p, 'utf8').split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
-  }
-}
 
 module.exports = (env, argv) => {
   const prod = argv.mode === 'production';
@@ -30,6 +19,7 @@ module.exports = (env, argv) => {
         { test: /\.jsx?$/, exclude: /node_modules/, use: 'babel-loader' },
         { test: /\.css$/, use: [prod ? MiniCssExtractPlugin.loader : 'style-loader', 'css-loader'] },
         { test: /\.(png|jpe?g|gif|svg|webp)$/i, type: 'asset/resource' },
+        { test: /\.(woff2?|ttf|eot)$/i, type: 'asset/resource' },
       ],
     },
     plugins: [
@@ -43,21 +33,8 @@ module.exports = (env, argv) => {
       historyApiFallback: true,
       hot: true,
       open: false,
-      // Serve the Vercel function locally so the AI tutor works in `npm run dev`.
-      setupMiddlewares: (middlewares, devServer) => {
-        const load = () => { delete require.cache[require.resolve('./api/tutor.js')]; return require('./api/tutor.js'); };
-        devServer.app.get('/api/tutor', (req, res) => load()(req, res));
-        devServer.app.post('/api/tutor', (req, res) => {
-          const handler = load();
-          let raw = '';
-          req.on('data', (c) => (raw += c));
-          req.on('end', () => {
-            try { req.body = JSON.parse(raw || '{}'); } catch { req.body = {}; }
-            handler(req, res);
-          });
-        });
-        return middlewares;
-      },
+      // API + uploaded avatars come from the FastAPI backend (`uvicorn app.main:app --port 8000` in /backend).
+      proxy: [{ context: ['/api', '/media'], target: process.env.API_URL || 'http://127.0.0.1:8000', changeOrigin: true }],
     },
   };
 };
