@@ -11,41 +11,8 @@
 // }
 import { NAMES, CITIES, STORES } from './contexts';
 
-const MINUS = '−';
-const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
-const lcm = (a, b) => Math.abs(a * b) / gcd(a, b);
-const round4 = (n) => Math.round(n * 10000) / 10000;
-const num = (n) => { const r = round4(n); return r < 0 ? MINUS + String(-r) : String(r); };
-const fracA = (n, d) => {
-  if (d < 0) { n = -n; d = -d; }
-  const g = gcd(n, d) || 1;
-  return d / g === 1 ? String(n / g) : `${n / g}/${d / g}`;
-};
-const fracD = (n, d) => fracA(n, d).replace('-', MINUS);
-const sgn = (n) => (n < 0 ? `${MINUS} ${num(-n)}` : `+ ${num(n)}`);
-const par = (n) => (n < 0 ? `(${num(n)})` : num(n));
-const SUP = { 2: '²', 3: '³' };
-// Signed term for the middle of an expression: tm(-1, 'y') -> "− y", tm(3, 'x') -> "+ 3x".
-const tm = (c, v) => `${c < 0 ? MINUS : '+'} ${Math.abs(c) === 1 ? '' : num(Math.abs(c))}${v}`;
-// Polynomial from coefficients, highest power first: poly([2, -3, 1]) -> "2x² − 3x + 1".
-function poly(coefs, v = 'x') {
-  const deg = coefs.length - 1;
-  let s = '';
-  coefs.forEach((c, k) => {
-    const p = deg - k;
-    if (c === 0) return;
-    const abs = Math.abs(c);
-    const body = p === 0 ? num(abs) : `${abs === 1 ? '' : num(abs)}${v}${p > 1 ? SUP[p] || `^${p}` : ''}`;
-    if (!s) s = (c < 0 ? MINUS : '') + body;
-    else s += c < 0 ? ` ${MINUS} ${body}` : ` + ${body}`;
-  });
-  return s || '0';
-}
-const piF = (n, d) => { const f = fracD(n, d); return f.includes('/') ? `(${f})π` : `${f}π`; };
-const isInt = (n) => Number.isInteger(round4(n));
-const money = (n) => `$${Number.isInteger(n) ? n.toLocaleString('en-US') : n.toFixed(2)}`;
-const comma = (n) => n.toLocaleString('en-US');
-const TRIPLES = [[3, 4, 5], [5, 12, 13], [8, 15, 17], [7, 24, 25], [20, 21, 29], [9, 40, 41], [12, 35, 37]];
+import { MINUS, gcd, lcm, round4, num, fracA, fracD, sgn, par, SUP, tm, poly, piF, isInt, money, comma, TRIPLES } from './math-util';
+import { EXTRA } from './math-extra';
 
 // ---------------------------------------------------------------------------------------------
 // Algebra: linear equations in one variable
@@ -176,7 +143,7 @@ const LIN_FN = {
       const m = r.nonzero(-6, 8), b = r.int(-10, 15), k = r.nonzero(-5, 9), v = m * k + b;
       return {
         prompt: `The function f is defined by f(x) = ${poly([m, b])}. What is the value of f(${num(k)})?`,
-        explanation: `f(${num(k)}) = ${num(m)}${par(k)} ${sgn(b)} = ${num(v)}.`,
+        explanation: `f(${num(k)}) = ${num(m)}(${num(k)}) ${sgn(b)} = ${num(v)}.`,
         ans: v, wrong: [m * k - b, m + k + b, m * (k + b)],
       };
     },
@@ -1513,12 +1480,25 @@ const TRIG = {
   ],
 };
 
-export const MATH_TEMPLATES = {
+const BASE_TEMPLATES = {
   'lin-eq': LIN_EQ, 'lin-fn': LIN_FN, systems: SYSTEMS, 'lin-ineq': LIN_INEQ,
   quadratic: QUADRATIC, exponential: EXPONENTIAL, equiv: EQUIV,
   percent: PERCENT, ratio: RATIO, stats: STATS, prob: PROB,
   area: AREA, triangles: TRIANGLES, circles: CIRCLES, trig: TRIG,
 };
+// Base templates + the additional SAT-level templates from math-extra.js. Extra templates come first in
+// each pool so the more demanding items are well represented.
+export const MATH_TEMPLATES = {};
+for (const [skill, lv] of Object.entries(BASE_TEMPLATES)) {
+  MATH_TEMPLATES[skill] = {};
+  for (const l of ['e', 'm', 'h']) {
+    const extra = (EXTRA[skill] && EXTRA[skill][l]) || [];
+    const merged = [];
+    const n = Math.max(extra.length, lv[l].length);
+    for (let k = 0; k < n; k++) { if (extra[k]) merged.push(extra[k]); if (lv[l][k]) merged.push(lv[l][k]); }
+    MATH_TEMPLATES[skill][l] = merged;
+  }
+}
 
 // ---------------------------------------------------------------------------------------------
 // Turning a template result into a question body
@@ -1556,6 +1536,7 @@ function packChoices(rng, ans, wrong) {
     const cand = fr ? fracD(Number(fr[1]) + (k % 2 ? k : -k), Number(fr[2])) : num(base + (k % 2 ? 1 : -1) * Math.max(1, Math.round(Math.abs(base) * 0.1)) * Math.ceil(k / 2));
     const v = numericValue(cand.replace(MINUS, '-'));
     if (seen.has(cand) || seenVal.has(v)) continue;
+    if (base > 0 && !(v > 0)) continue; // keep near-miss distractors on the same side of zero
     seen.add(cand); seenVal.add(v); out.push(cand);
   }
   if (out.length < 3) return null;
@@ -1577,12 +1558,16 @@ export function buildMath(skill, level, slot, rng, region) {
     city: rng.pick(CITIES[region]),
     store: rng.pick(STORES[region]),
   };
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const tpl = pool[(slot + Math.floor(attempt / 8)) % pool.length];
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const tpl = pool[(slot + Math.floor(attempt / 10)) % pool.length];
     const t = tpl(rng, ctx);
     if (!t) continue;
+    // Every template may carry an independent check of its key; a failed check is a bug, never shipped.
+    if (t.check !== undefined && !t.check) throw new Error(`Answer check failed in ${skill}/${level} template ${(slot + Math.floor(attempt / 10)) % pool.length}: ${t.prompt}`);
     const numeric = !Number.isNaN(numericValue(t.ans));
-    const preferSpr = Math.floor(slot / pool.length) % 3 === 1; // about a third of numeric items are grid-ins
+    if (numeric && !Number.isFinite(numericValue(t.ans))) throw new Error(`Non-finite answer in ${skill}/${level}`);
+    // About a quarter of numeric items are student-produced responses (as on the digital SAT).
+    const preferSpr = [1, 4].includes((Math.floor(slot / pool.length) + slot) % 7);
     const useSpr = numeric && !t.mcq && (t.spr || preferSpr);
     const base = { prompt: t.prompt, explanation: t.explanation };
     if (t.table) base.table = t.table;
@@ -1596,4 +1581,23 @@ export function buildMath(skill, level, slot, rng, region) {
     return { ...base, type: 'mcq', ...packed };
   }
   throw new Error(`No valid ${level} template for ${skill}`);
+}
+
+// Generator interface used by generate.js: (rng, i, region, lvl) -> question body.
+const LEVEL_KEYS = ['e', 'm', 'h'];
+export const MATH_GENERATORS = {};
+for (const skill of Object.keys(BASE_TEMPLATES)) {
+  // Generation is sequential and deterministic, so remembering what was already produced lets us avoid
+  // shipping two identical items in one skill (small parameter ranges can collide).
+  const seenKeys = new Set();
+  MATH_GENERATORS[skill] = (rng, i, region, lvl) => {
+    if (i === 0) seenKeys.clear();
+    let q;
+    for (let k = 0; k < 40; k++) {
+      q = buildMath(skill, LEVEL_KEYS[lvl], Math.floor(i / 3) + Math.floor(k / 4), rng, region);
+      const key = `${q.prompt}|${JSON.stringify(q.table || "")}|${(q.choices || []).slice().sort().join("|")}|${q.type === "spr" ? q.answer : ""}`;
+      if (!seenKeys.has(key)) { seenKeys.add(key); return q; }
+    }
+    throw new Error(`Could not produce a unique ${skill} item for slot ${i}`);
+  };
 }

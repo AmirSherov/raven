@@ -15,7 +15,7 @@ export default function SecondChance({ id }) {
   const session = useStore((s) => s.sessions.find((x) => x.id === id));
   const [idx, setIdx] = useState(0);
   const t = useT();
-  if (!session) return <div className="page"><div className="empty"><h3>{t('Review not found')}</h3><button className="btn btn-gold" onClick={() => go('mistakes')}>{t('Back to mistakes')}</button></div></div>;
+  if (!session) return <div className="page"><div className="empty"><h3>{t('Review not found')}</h3><button className="btn btn-primary" onClick={() => go('mistakes')}>{t('Back to mistakes')}</button></div></div>;
 
   const stage = session.stage || 'retry';
   const prev = session.config.prev || {};
@@ -58,8 +58,8 @@ export default function SecondChance({ id }) {
         </div>
         <div className="runner-actions">
           <button className="btn btn-ghost btn-sm" onClick={() => go('mistakes')}>{t('Exit')}</button>
-          {stage === 'retry' && <button className="btn btn-gold btn-sm" disabled={!answered} onClick={check}>{t('Check answers')}</button>}
-          {stage === 'checked' && <button className="btn btn-gold btn-sm" onClick={() => { updateSession(id, { stage: 'explained' }); setIdx(0); }}>{t('Show explanations')}</button>}
+          {stage === 'retry' && <button className="btn btn-primary btn-sm" disabled={!answered} onClick={check}>{t('Check answers')}</button>}
+          {stage === 'checked' && <button className="btn btn-primary btn-sm" onClick={() => { updateSession(id, { stage: 'explained' }); setIdx(0); }}>{t('Show explanations')}</button>}
         </div>
       </div>
 
@@ -100,12 +100,12 @@ export default function SecondChance({ id }) {
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn btn-ghost" disabled={idx === 0} onClick={() => setIdx(idx - 1)}>{t('Back')}</button>
           {idx < qs.length - 1
-            ? <button className="btn btn-gold" onClick={() => setIdx(idx + 1)}>{t('Next')}</button>
+            ? <button className="btn btn-primary" onClick={() => setIdx(idx + 1)}>{t('Next')}</button>
             : stage === 'retry'
-              ? <button className="btn btn-gold" disabled={!answered} onClick={check}>{t('Check answers')}</button>
+              ? <button className="btn btn-primary" disabled={!answered} onClick={check}>{t('Check answers')}</button>
               : stage === 'checked'
-                ? <button className="btn btn-gold" onClick={() => { updateSession(id, { stage: 'explained' }); setIdx(0); }}>{t('Show explanations')}</button>
-                : <button className="btn btn-gold" onClick={() => go('mistakes')}>{t('Done')}</button>}
+                ? <button className="btn btn-primary" onClick={() => { updateSession(id, { stage: 'explained' }); setIdx(0); }}>{t('Show explanations')}</button>
+                : <button className="btn btn-primary" onClick={() => go('mistakes')}>{t('Done')}</button>}
         </div>
       </div>
     </div>

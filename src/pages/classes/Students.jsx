@@ -3,6 +3,23 @@ import { api } from '../../api';
 import { useT } from '../../i18n';
 import Avatar from '../../components/Avatar';
 import { Empty, Err, Field, Modal, useCopy, useDebounced } from './shared';
+import { Icon } from '../../components/Icons';
+import { risksOf } from './Insights';
+import { confirmDialog } from '../../components/Modal';
+
+// Roster as a spreadsheet-friendly CSV (opens in Excel / Numbers / Google Sheets).
+function exportCsv(t, group) {
+  const head = [t('Student'), t('Email'), t('Homework'), t('Accuracy'), t('Answers'), t('Latest test'), t('Best'), t('Tests'), t('Last active'), t('Active days (7)')];
+  const rows = group.members.map((u) => {
+    const s = u.stats;
+    return [u.name, u.email, `${s.hwDone}/${s.hwTotal}`, s.accuracy ?? '', s.answers, s.latestScore ?? '', s.bestScore ?? '', s.testsDone, s.lastActive ?? '', s.daysActive7];
+  });
+  const esc = (v) => { const x = String(v ?? ''); return /[",;\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+  const csv = '\ufeff' + [head, ...rows].map((r) => r.map(esc).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = `${group.name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'group'}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
 
 function NewStudent({ gid, onClose, onDone }) {
   const t = useT();
@@ -18,9 +35,9 @@ function NewStudent({ gid, onClose, onDone }) {
         <Field label={t('Email')}><input className="input" type="email" value={f.email} onChange={set('email')} /></Field>
         <Field label={t('Password')} hint={t('Share it with the student — they can change it in Settings.')}><input className="input" type="text" value={f.password} onChange={set('password')} placeholder={t('min. 8 characters')} /></Field>
         <Err>{err}</Err>
-        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+        <div className="modal-actions" style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
           <button className="btn btn-ghost" onClick={onClose}>{t('Cancel')}</button>
-          <button className="btn btn-gold" disabled={busy || !f.name.trim() || !f.email || f.password.length < 8} onClick={save}>{t('Create and add')}</button>
+          <button className="btn btn-primary" disabled={busy || !f.name.trim() || !f.email || f.password.length < 8} onClick={save}>{t('Create and add')}</button>
         </div>
       </div>
     </Modal>
@@ -54,7 +71,7 @@ function AddStudent({ gid, onAdded, onCreate }) {
         <div className="suggest">
           {found.map((u) => (
             <button key={u.id} className="row suggest-row" onClick={() => add(u)}>
-              <Avatar user={u} size={30} /><div className="grow" style={{ textAlign: 'left' }}><div className="ttl">{u.name}</div><div className="muted">{u.email}</div></div><span className="chip gold">+ {t('Add')}</span>
+              <Avatar user={u} size={30} /><div className="grow" style={{ textAlign: 'left' }}><div className="ttl">{u.name}</div><div className="muted">{u.email}</div></div><span className="chip accent">+ {t('Add')}</span>
             </button>
           ))}
         </div>
@@ -68,7 +85,7 @@ function JoinCode({ gid, group, reload }) {
   const t = useT();
   const [copied, copy] = useCopy();
   const [err, setErr] = useState('');
-  const regen = async () => { if (!window.confirm(t('Generate a new code? The old one will stop working.'))) return; try { await api.post(`/groups/${gid}/regenerate-code`); reload(); } catch (e) { setErr(e.message); } };
+  const regen = async () => { if (!await confirmDialog(t('Generate a new code? The old one will stop working.'))) return; try { await api.post(`/groups/${gid}/regenerate-code`); reload(); } catch (e) { setErr(e.message); } };
   const toggle = async () => { try { await api.patch(`/groups/${gid}`, { allowJoin: !group.allowJoin }); reload(); } catch (e) { setErr(e.message); } };
   return (
     <div className="card" style={{ marginBottom: 16, display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -93,11 +110,21 @@ const ago = (t, iso) => {
   return d <= 0 ? t('Today') : d === 1 ? t('Yesterday') : t('{n} days ago', { n: d });
 };
 
-export default function StudentsTab({ gid, group, reload }) {
+export default function StudentsTab({ gid, group, reload, onOpenStudent }) {
   const t = useT();
   const [creating, setCreating] = useState(false);
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState('name');
+  const members = group.members
+    .filter((u) => !q.trim() || `${u.name} ${u.email}`.toLowerCase().includes(q.trim().toLowerCase()))
+    .slice().sort((a, b) => {
+      if (sort === 'accuracy') return (a.stats.accuracy ?? 101) - (b.stats.accuracy ?? 101);
+      if (sort === 'active') return (b.stats.lastActive || '').localeCompare(a.stats.lastActive || '');
+      if (sort === 'score') return (b.stats.latestScore ?? 0) - (a.stats.latestScore ?? 0);
+      return a.name.localeCompare(b.name);
+    });
   const [err, setErr] = useState('');
-  const remove = async (u) => { if (!window.confirm(t('Remove {name} from the group?', { name: u.name }))) return; try { await api.del(`/groups/${gid}/members/${u.id}`); reload(); } catch (e) { setErr(e.message); } };
+  const remove = async (u) => { if (!await confirmDialog(t('Remove {name} from the group?', { name: u.name }))) return; try { await api.del(`/groups/${gid}/members/${u.id}`); reload(); } catch (e) { setErr(e.message); } };
   return (
     <div>
       <JoinCode gid={gid} group={group} reload={reload} />
@@ -105,21 +132,30 @@ export default function StudentsTab({ gid, group, reload }) {
       <Err>{err}</Err>
       {!group.members.length ? <Empty title={t('No students yet')} text={t('Add students above or share the join code.')} /> : (
         <div className="card">
+          <div className="toolbar" style={{ marginBottom: 4 }}>
+            <div className="search-field" style={{ flex: 1, minWidth: 200 }}><Icon.search /><input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search students…')} aria-label={t('Search students…')} /></div>
+            <select className="select" value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('Sort')}>
+              <option value="name">{t('Sort: name')}</option><option value="accuracy">{t('Sort: lowest accuracy')}</option>
+              <option value="score">{t('Sort: latest score')}</option><option value="active">{t('Sort: recently active')}</option>
+            </select>
+            <button className="btn btn-ghost" onClick={() => exportCsv(t, group)}><Icon.download />{t('Export CSV')}</button>
+          </div>
           <div className="table-wrap">
             <table className="table admin-table">
               <thead><tr><th>{t('Student')}</th><th>{t('Homework')}</th><th>{t('Accuracy')}</th><th>{t('Answers')}</th><th>{t('Latest test')}</th><th>{t('Last active')}</th><th /></tr></thead>
               <tbody>
-                {group.members.map((u) => {
+                {members.map((u) => {
                   const s = u.stats;
+                  const risks = risksOf(t, s);
                   return (
-                    <tr key={u.id}>
-                      <td><div style={{ display: 'flex', gap: 10, alignItems: 'center' }}><Avatar user={u} size={32} /><div><b>{u.name}</b><div className="muted">{u.email}</div></div></div></td>
+                    <tr key={u.id} className="clickable" onClick={() => onOpenStudent?.(u.id)}>
+                      <td><div style={{ display: 'flex', gap: 10, alignItems: 'center' }}><Avatar user={u} size={32} /><div><b>{u.name}</b><div className="muted">{u.email}</div>{risks.length > 0 && <div className="risk">{risks[0]}</div>}</div></div></td>
                       <td><span className={`chip ${s.hwTotal && s.hwDone === s.hwTotal ? 'easy' : ''}`}>{s.hwDone}/{s.hwTotal}</span></td>
-                      <td>{s.accuracy != null ? <b style={{ color: s.accuracy >= 75 ? 'var(--good)' : s.accuracy < 55 ? 'var(--bad)' : 'inherit' }}>{s.accuracy}%</b> : '—'}</td>
+                      <td>{s.accuracy != null ? <b className="tnum" style={{ color: s.accuracy >= 75 ? 'var(--good)' : s.accuracy < 55 ? 'var(--bad)' : 'inherit' }}>{s.accuracy}%</b> : '—'}</td>
                       <td>{s.answers}</td>
                       <td>{s.latestScore ?? '—'}{s.bestScore && s.bestScore !== s.latestScore ? <span className="muted"> ({t('best')} {s.bestScore})</span> : null}</td>
                       <td>{ago(t, s.lastActive)}{s.daysActive7 > 0 && <div className="muted">{t('{n}/7 days', { n: s.daysActive7 })}</div>}</td>
-                      <td style={{ textAlign: 'right' }}><button className="btn btn-ghost btn-sm" onClick={() => remove(u)}>{t('Remove')}</button></td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); onOpenStudent?.(u.id); }}>{t('Report')}</button> <button className="btn btn-plain btn-sm" style={{ color: 'var(--bad)' }} onClick={(e) => { e.stopPropagation(); remove(u); }}>{t('Remove')}</button></td>
                     </tr>
                   );
                 })}

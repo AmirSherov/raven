@@ -11,9 +11,9 @@ const RAVEN = 'M4 23 L11 11 L19 7 L28 10.5 L22 13 L20.5 18.5 L14 24.5 L7 26.5 Z'
 function Raven({ size = 30, flat, id }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      {!flat && <defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#F1D27A" /><stop offset="0.5" stopColor="#D4AF37" /><stop offset="1" stopColor="#A8842A" /></linearGradient></defs>}
-      <path d={RAVEN} fill={flat ? '#D4AF37' : `url(#${id})`} />
-      {!flat && <circle cx="20.6" cy="10.4" r="1.3" fill="#000" />}
+      {!flat && <defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="currentColor" stopOpacity="0.85" /><stop offset="0.5" stopColor="currentColor" /><stop offset="1" stopColor="currentColor" /></linearGradient></defs>}
+      <path d={RAVEN} fill={flat ? 'currentColor' : `url(#${id})`} />
+      {!flat && <circle cx="20.6" cy="10.4" r="1.3" fill="var(--l-bg)" />}
     </svg>
   );
 }
@@ -21,7 +21,7 @@ function Raven({ size = 30, flat, id }) {
 const Svg = ({ size = 16, children, stroke = 'currentColor', w = 2, ...rest }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...rest}>{children}</svg>
 );
-const Check = ({ color = 'var(--l-gold)', size = 18 }) => <Svg size={size} stroke={color} w={2.2}><path d="M5 12.5l4.5 4.5L19 7.5" /></Svg>;
+const Check = ({ color = 'var(--l-accent)', size = 18 }) => <Svg size={size} stroke={color} w={2.2}><path d="M5 12.5l4.5 4.5L19 7.5" /></Svg>;
 const Cross = () => <Svg stroke="var(--l-bad)" w={2.4}><path d="M6 6l12 12M18 6L6 18" /></Svg>;
 const Bookmark = ({ size = 13 }) => <Svg size={size}><path d="M6 3h12v18l-6-4-6 4z" /></Svg>;
 
@@ -29,7 +29,7 @@ function Ring({ size, stroke, value, label, sub, id }) {
   return (
     <div className="ld-ring" style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox="0 0 120 120">
-        <defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#F1D27A" /><stop offset="1" stopColor="#A8842A" /></linearGradient></defs>
+        <defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="currentColor" stopOpacity="0.85" /><stop offset="1" stopColor="currentColor" /></linearGradient></defs>
         <circle cx="60" cy="60" r="54" fill="none" stroke="var(--l-surface2)" strokeWidth={stroke} />
         <circle className="ld-ring-fill" cx="60" cy="60" r="54" fill="none" stroke={`url(#${id})`} strokeWidth={stroke} strokeLinecap="round" strokeDasharray="339.3" strokeDashoffset={339.3 * (1 - value)} />
       </svg>
@@ -130,7 +130,7 @@ export default function Landing() {
         <div className="ld-wrap ld-header-in">
           <button className="ld-brand" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} aria-label="Raven SAT">
             <Raven id="lg-h" />
-            <span className="ld-disp">Raven <span style={{ color: 'var(--l-gold)' }}>SAT</span></span>
+            <span className="ld-disp">Raven <span style={{ color: 'var(--l-accent)' }}>SAT</span></span>
           </button>
           <nav className="ld-nav ld-hide-sm" aria-label="Main">
             {navItems.map(([id, label]) => <button key={id} className="ld-navlink" onClick={() => scrollTo(id)}>{label}</button>)}
@@ -139,7 +139,7 @@ export default function Landing() {
             <div className="ld-hide-sm"><Lang /></div>
             <div className="ld-hide-sm"><ThemeBtn /></div>
             <button className="ld-btn ld-btn-ghost ld-btn-sm ld-hide-sm" onClick={() => go('login')}>{c.signIn}</button>
-            <button className="ld-btn ld-btn-gold ld-btn-sm" onClick={() => go('signup')}><span className="ld-cta-long">{c.startFree}</span><span className="ld-cta-short">{c.startShort}</span></button>
+            <button className="ld-btn ld-btn-primary ld-btn-sm" onClick={() => go('signup')}><span className="ld-cta-long">{c.startFree}</span><span className="ld-cta-short">{c.startShort}</span></button>
             <button className="ld-iconbtn ld-menu-btn" onClick={() => setMenu((m) => !m)} aria-label={c.menu} aria-expanded={menu}>
               {menu ? <Svg size={18} w={1.8}><path d="M6 6l12 12M18 6L6 18" /></Svg> : <Svg size={18} w={1.8}><path d="M4 7h16M4 12h16M4 17h16" /></Svg>}
             </button>
@@ -152,7 +152,7 @@ export default function Landing() {
           <div className="ld-sheet-row"><Lang /><ThemeBtn /></div>
           <div className="ld-sheet-row">
             <button className="ld-btn ld-btn-ghost" onClick={() => go('login')}>{c.signIn}</button>
-            <button className="ld-btn ld-btn-gold" onClick={() => go('signup')}>{c.startFree}</button>
+            <button className="ld-btn ld-btn-primary" onClick={() => go('signup')}>{c.startFree}</button>
           </div>
         </div>
       )}
@@ -195,13 +195,13 @@ function Hero({ c, vars, scrollTo }) {
     <section className="ld-hero" id="top">
       <div className="ld-wrap ld-hero-grid">
         <div className="ld-hero-copy">
-          <span className="ld-chip gold ld-r1" style={{ alignSelf: 'flex-start' }}>
+          <span className="ld-chip accent ld-r1" style={{ alignSelf: 'flex-start' }}>
             <Svg size={14}><path d="M12 3l2.6 5.6L20 9.3l-4 3.9 1 5.8-5-2.8-5 2.8 1-5.8-4-3.9 5.4-.7z" /></Svg>{c.hero.chip}
           </span>
-          <h1 className="ld-disp ld-r2">{c.hero.h1a}<em className="ld-serif ld-gold-grad">{c.hero.h1b}</em></h1>
+          <h1 className="ld-disp ld-r2">{c.hero.h1a}<em className="ld-serif ld-accent-grad">{c.hero.h1b}</em></h1>
           <p className="ld-hero-sub ld-r3">{fill(c.hero.sub, vars)}</p>
           <div className="ld-cta-row ld-r3">
-            <button className="ld-btn ld-btn-gold" onClick={() => go('signup')}>{c.startFree}</button>
+            <button className="ld-btn ld-btn-primary" onClick={() => go('signup')}>{c.startFree}</button>
             <button className="ld-btn ld-btn-ghost" onClick={() => scrollTo('how')}>{c.hero.how}<Svg><path d="M5 12h14M13 6l6 6-6 6" /></Svg></button>
           </div>
           <p className="ld-trust ld-tab ld-r4">{c.hero.trust.map((x, i) => <span key={i}>{i > 0 && <i>·</i>}{fill(x, vars)}</span>)}</p>
@@ -221,9 +221,9 @@ function Hero({ c, vars, scrollTo }) {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 10 }}>
                     <div>
                       <div style={{ fontSize: 13, color: 'var(--l-text3)' }}>{m.greet}</div>
-                      <div className="ld-disp" style={{ fontSize: 26, marginTop: 4 }}>{m.aim} <span className="ld-gold-grad ld-tab">1500</span></div>
+                      <div className="ld-disp" style={{ fontSize: 26, marginTop: 4 }}>{m.aim} <span className="ld-accent-grad ld-tab">1500</span></div>
                     </div>
-                    <span className="ld-chip gold sm">{m.fullTest}</span>
+                    <span className="ld-chip accent sm">{m.fullTest}</span>
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.1fr) minmax(0,1fr)', gap: 12 }}>
                     <div className="ld-mini" style={{ padding: 16, display: 'flex', alignItems: 'center', gap: 16 }}>
@@ -236,16 +236,16 @@ function Hero({ c, vars, scrollTo }) {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                       <div className="ld-mini"><div className="ld-disp ld-tab" style={{ fontSize: 28 }}>92</div><div style={{ fontSize: 12, color: 'var(--l-text3)' }}>{m.daysUntil}</div></div>
                       <div className="ld-mini">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><span style={{ fontSize: 13, fontWeight: 600 }}>{m.streak}</span><span style={{ color: 'var(--l-gold)', fontSize: 13 }}>●</span></div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><span style={{ fontSize: 13, fontWeight: 600 }}>{m.streak}</span><span style={{ color: 'var(--l-accent)', fontSize: 13 }}>●</span></div>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,minmax(0,1fr))', gap: 5, marginTop: 10 }}>
-                          {Array.from({ length: 7 }, (_, i) => <span key={i} style={{ height: 8, borderRadius: 4, background: i === 6 ? 'var(--l-goldL)' : 'var(--l-gold)' }} />)}
+                          {Array.from({ length: 7 }, (_, i) => <span key={i} style={{ height: 8, borderRadius: 4, background: i === 6 ? 'var(--l-accent2)' : 'var(--l-accent)' }} />)}
                         </div>
                       </div>
                     </div>
                   </div>
                   <div className="ld-mini" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                     <div style={{ fontSize: 13 }}><span style={{ color: 'var(--l-text3)' }}>{m.weakest}</span> · <span style={{ fontWeight: 600 }}>{m.weakSkill}</span></div>
-                    <span style={{ height: 28, padding: '0 14px', borderRadius: 980, background: 'var(--l-gold)', color: '#000', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }}>{m.drill}</span>
+                    <span style={{ height: 28, padding: '0 14px', borderRadius: 980, background: 'var(--l-accent)', color: 'var(--l-onAccent)', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }}>{m.drill}</span>
                   </div>
                 </div>
               </div>
@@ -258,13 +258,13 @@ function Hero({ c, vars, scrollTo }) {
               <div className="ld-phone-screen">
                 <div style={{ width: 60, height: 18, borderRadius: 980, background: '#000', border: '1px solid var(--l-line)' }} />
                 <div style={{ fontSize: 11, color: 'var(--l-text3)', alignSelf: 'flex-start' }}>{m.greet}</div>
-                <div className="ld-disp" style={{ fontSize: 17, alignSelf: 'flex-start' }}>{m.aim} <span className="ld-gold-grad">1500</span></div>
+                <div className="ld-disp" style={{ fontSize: 17, alignSelf: 'flex-start' }}>{m.aim} <span className="ld-accent-grad">1500</span></div>
                 <Ring size={112} stroke={10} value={0.862} label="1380" sub={m.latest} id="lg-r2" />
                 <div style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   <div className="ld-mini" style={{ borderRadius: 14, padding: 10 }}><div className="ld-disp ld-tab" style={{ fontSize: 18 }}>92</div><div style={{ fontSize: 10, color: 'var(--l-text3)' }}>{m.daysLeft}</div></div>
-                  <div className="ld-mini" style={{ borderRadius: 14, padding: 10 }}><div className="ld-disp ld-tab" style={{ fontSize: 18, color: 'var(--l-gold)' }}>7</div><div style={{ fontSize: 10, color: 'var(--l-text3)' }}>{m.dayStreak}</div></div>
+                  <div className="ld-mini" style={{ borderRadius: 14, padding: 10 }}><div className="ld-disp ld-tab" style={{ fontSize: 18, color: 'var(--l-accent)' }}>7</div><div style={{ fontSize: 10, color: 'var(--l-text3)' }}>{m.dayStreak}</div></div>
                 </div>
-                <div style={{ width: '100%', height: 34, borderRadius: 980, background: 'var(--l-gold)', color: '#000', fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: 'auto' }}>{m.cont}</div>
+                <div style={{ width: '100%', height: 34, borderRadius: 980, background: 'var(--l-accent)', color: 'var(--l-onAccent)', fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: 'auto' }}>{m.cont}</div>
               </div>
             </div>
           </div>
@@ -291,7 +291,7 @@ function Stats({ c, stats, nf }) {
       <div className="ld-wrap ld-stats">
         {items.map(([v, gold], i) => (
           <div key={i} className={`ld-stat ld-reveal d${i}`}>
-            <b className={`ld-disp ld-tab ${gold ? 'ld-gold-grad' : ''}`}>{v}</b>
+            <b className={`ld-disp ld-tab ${gold ? 'ld-accent-grad' : ''}`}>{v}</b>
             <span>{fill(c.stats[i], { d: stats.domains })}</span>
           </div>
         ))}
@@ -321,7 +321,7 @@ function Features({ c, vars }) {
                 <span style={{ fontSize: 13, color: 'var(--l-text2)' }}>{f.tests.module}</span>
                 <span className="ld-tab" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 32, padding: '0 14px', borderRadius: 980, background: 'var(--l-surface2)', fontWeight: 600, fontSize: 15 }}>
                   <Svg size={14}><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></Svg>32:00</span>
-                <span className="ld-chip gold" style={{ height: 32 }}><Bookmark />{f.tests.mark}</span>
+                <span className="ld-chip accent" style={{ height: 32 }}><Bookmark />{f.tests.mark}</span>
               </div>
               <div className="ld-nav-grid">
                 {Array.from({ length: 27 }, (_, i) => {
@@ -332,17 +332,17 @@ function Features({ c, vars }) {
               </div>
               <div className="ld-legend">
                 <span><i style={{ background: 'var(--l-surface2)' }} />{f.tests.legend[0]}</span>
-                <span><i style={{ border: '1.5px solid var(--l-gold)' }} />{f.tests.legend[1]}</span>
-                <span><i style={{ background: 'var(--l-goldSoft)', border: '1px solid var(--l-goldLine)' }} />{f.tests.legend[2]}</span>
+                <span><i style={{ border: '1.5px solid var(--l-accent)' }} />{f.tests.legend[1]}</span>
+                <span><i style={{ background: 'var(--l-accentSoft)', border: '1px solid var(--l-accentLine)' }} />{f.tests.legend[2]}</span>
               </div>
             </div>
           </div>
 
           <div className="ld-card ld-s5 ld-reveal d1">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}><h3 className="ld-disp">{f.bank.h}</h3><p>{fill(f.bank.p, vars)}</p></div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>{f.bank.domains.map((d, i) => <span key={d} className={`ld-chip ${i === 0 || i === 4 ? 'gold' : ''}`}>{d}</span>)}</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>{f.bank.domains.map((d, i) => <span key={d} className={`ld-chip ${i === 0 || i === 4 ? 'accent' : ''}`}>{d}</span>)}</div>
             <div style={{ display: 'flex', gap: 8, paddingTop: 18, borderTop: '1px solid var(--l-line)', marginTop: 'auto', flexWrap: 'wrap' }}>
-              {f.bank.levels.map((l, i) => <span key={l} className={`ld-chip ${i ? 'gold' : ''}`}>{l}</span>)}
+              {f.bank.levels.map((l, i) => <span key={l} className={`ld-chip ${i ? 'accent' : ''}`}>{l}</span>)}
               <span className="ld-tab" style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--l-text3)', alignSelf: 'center' }}>{f.bank.match}</span>
             </div>
           </div>
@@ -358,32 +358,32 @@ function Features({ c, vars }) {
                 </div>
               ))}
             </div>
-            <span style={{ height: 44, borderRadius: 980, background: 'var(--l-goldSoft)', border: '1px solid var(--l-goldLine)', color: 'var(--l-goldText)', fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 'auto' }}>
+            <span style={{ height: 44, borderRadius: 980, background: 'var(--l-accentSoft)', border: '1px solid var(--l-accentLine)', color: 'var(--l-accentText)', fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 'auto' }}>
               <Svg size={15}><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></Svg>{f.mistakes.retry}</span>
           </div>
 
           <div className="ld-card ld-s8 ld-reveal d1">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 420 }}><h3 className="ld-disp">{f.analytics.h}</h3><p>{f.analytics.p}</p></div>
-              <span className="ld-chip gold ld-tab">{f.analytics.gain}</span>
+              <span className="ld-chip accent ld-tab">{f.analytics.gain}</span>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 28 }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {f.analytics.skills.map((label, i) => (
                   <div key={label} className="ld-bar-row">
                     <span>{label}</span>
-                    <span className="ld-bar"><i style={{ '--w': `${bars[i]}%`, background: bars[i] >= 75 ? 'var(--l-gold)' : 'var(--l-text3)', transitionDelay: `${i * 60}ms` }} /></span>
+                    <span className="ld-bar"><i style={{ '--w': `${bars[i]}%`, background: bars[i] >= 75 ? 'var(--l-accent)' : 'var(--l-text3)', transitionDelay: `${i * 60}ms` }} /></span>
                     <span className="ld-tab" style={{ textAlign: 'right', fontWeight: 600 }}>{bars[i]}%</span>
                   </div>
                 ))}
               </div>
               <div className="ld-inset" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><span style={{ color: 'var(--l-text3)' }}>{f.analytics.history}</span><span className="ld-tab" style={{ fontWeight: 600, color: 'var(--l-gold)' }}>1380</span></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><span style={{ color: 'var(--l-text3)' }}>{f.analytics.history}</span><span className="ld-tab" style={{ fontWeight: 600, color: 'var(--l-accent)' }}>1380</span></div>
                 <svg viewBox="0 0 320 124" width="100%" role="img" aria-label="Score history rising from 1180 to 1380 over six tests">
-                  <defs><linearGradient id="lg-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#D4AF37" stopOpacity="0.35" /><stop offset="1" stopColor="#D4AF37" stopOpacity="0" /></linearGradient></defs>
+                  <defs><linearGradient id="lg-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="currentColor" stopOpacity="0.35" /><stop offset="1" stopColor="currentColor" stopOpacity="0" /></linearGradient></defs>
                   <path d="M10 98 L70 78 L130 66 L190 50 L250 34 L310 18 L310 120 L10 120 Z" fill="url(#lg-a)" />
-                  <polyline points="10,98 70,78 130,66 190,50 250,34 310,18" fill="none" stroke="#D4AF37" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
-                  <circle cx="310" cy="18" r="5" fill="#F1D27A" stroke="var(--l-bg)" strokeWidth="2" />
+                  <polyline points="10,98 70,78 130,66 190,50 250,34 310,18" fill="none" stroke="var(--l-accent)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+                  <circle cx="310" cy="18" r="5" fill="var(--l-accent)" stroke="var(--l-bg)" strokeWidth="2" />
                 </svg>
                 <div className="ld-tab" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--l-text3)' }}><span>{f.analytics.t1}</span><span>{f.analytics.t6}</span></div>
               </div>
@@ -402,8 +402,8 @@ function Features({ c, vars }) {
                 <span className="ld-av" style={{ width: 30, height: 30, fontSize: 12 }}>R</span>
                 <div className="ld-bubble-ai">
                   <span>{f.tutor.start} <span className="ld-tab" style={{ fontWeight: 600 }}>3x + 7 = 19</span>.</span>
-                  <span><b style={{ color: 'var(--l-gold)' }}>{f.tutor.step} 1.</b> {f.tutor.s1} <span className="ld-tab" style={{ fontWeight: 600 }}>3x = 12</span></span>
-                  <span><b style={{ color: 'var(--l-gold)' }}>{f.tutor.step} 2.</b> {f.tutor.s2} <span className="ld-tab" style={{ fontWeight: 600 }}>x = 4</span></span>
+                  <span><b style={{ color: 'var(--l-accent)' }}>{f.tutor.step} 1.</b> {f.tutor.s1} <span className="ld-tab" style={{ fontWeight: 600 }}>3x = 12</span></span>
+                  <span><b style={{ color: 'var(--l-accent)' }}>{f.tutor.step} 2.</b> {f.tutor.s2} <span className="ld-tab" style={{ fontWeight: 600 }}>x = 4</span></span>
                 </div>
               </div>
               <div className="ld-ask">
@@ -419,8 +419,8 @@ function Features({ c, vars }) {
             <div className="ld-inset" style={{ flex: 1, minHeight: 150, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18 }}>
               <svg width="76" height="56" viewBox="0 0 76 56" fill="none" stroke="var(--l-text2)" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><rect x="10" y="4" width="56" height="38" rx="4" /><path d="M2 48h72" /></svg>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-                <span style={{ width: 44, height: 44, borderRadius: 980, background: 'var(--l-goldSoft)', border: '1px solid var(--l-goldLine)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Svg size={20} stroke="var(--l-gold)"><path d="M7 18a5 5 0 0 1-.6-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z" /><path d="M9.5 13.5l2 2 3.5-4" /></Svg></span>
+                <span style={{ width: 44, height: 44, borderRadius: 980, background: 'var(--l-accentSoft)', border: '1px solid var(--l-accentLine)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Svg size={20} stroke="var(--l-accent)"><path d="M7 18a5 5 0 0 1-.6-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z" /><path d="M9.5 13.5l2 2 3.5-4" /></Svg></span>
                 <span style={{ fontSize: 11, color: 'var(--l-text3)' }}>{f.sync.synced}</span>
               </div>
               <svg width="32" height="56" viewBox="0 0 32 56" fill="none" stroke="var(--l-text2)" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><rect x="2" y="2" width="28" height="52" rx="6" /><path d="M12 48h8" /></svg>
@@ -443,8 +443,8 @@ function How({ c }) {
         </div>
         <div className="ld-steps">
           {c.how.steps.map(([h, p], i) => (
-            <div key={h} className={`ld-card ld-reveal d${i} ${i === 2 ? 'gold' : ''}`}>
-              <span className="ld-disp ld-gold-grad ld-tab" style={{ fontSize: 48 }}>0{i + 1}</span>
+            <div key={h} className={`ld-card ld-reveal d${i} ${i === 2 ? 'accent' : ''}`}>
+              <span className="ld-disp ld-accent-grad ld-tab" style={{ fontSize: 48 }}>0{i + 1}</span>
               <h3 className="ld-disp">{h}</h3>
               <p>{p}</p>
             </div>
@@ -523,7 +523,7 @@ function Runner({ c }) {
             <span className="ld-qpill ld-tab">{r.of} ▾</span>
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="ld-btn ld-btn-ghost ld-btn-sm" onClick={() => setPick(null)}>{r.back}</button>
-              <button className="ld-btn ld-btn-gold ld-btn-sm" onClick={() => go('signup')}>{r.next}</button>
+              <button className="ld-btn ld-btn-primary ld-btn-sm" onClick={() => go('signup')}>{r.next}</button>
             </div>
           </div>
         </div>
@@ -551,12 +551,12 @@ function Classroom({ c, lang }) {
     try { await api.post('/waitlist', { email: email.trim(), lang }, { auth: false }); setStatus('ok'); setEmail(''); }
     catch (err) { setStatus(err instanceof ApiError && err.status === 422 ? 'invalid' : 'failed'); }
   };
-  const statusColor = { done: 'var(--l-good)', progress: 'var(--l-goldText)', notStarted: 'var(--l-text3)' };
+  const statusColor = { done: 'var(--l-good)', progress: 'var(--l-accentText)', notStarted: 'var(--l-text3)' };
   return (
     <section className="ld-sec ld-band" id="classroom">
       <div className="ld-wrap" style={{ display: 'flex', flexDirection: 'column', gap: 48 }}>
         <div className="ld-head ld-reveal">
-          <span className="ld-chip gold" style={{ alignSelf: 'flex-start' }}>{k.soon}</span>
+          <span className="ld-chip accent" style={{ alignSelf: 'flex-start' }}>{k.soon}</span>
           <h2 className="ld-disp ld-h2">{k.h2}</h2>
           <p className="ld-lead">{k.lead}</p>
         </div>
@@ -570,10 +570,10 @@ function Classroom({ c, lang }) {
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
               <div className="ld-inset" style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '18px 20px', flexWrap: 'wrap' }}>
-                <span style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--l-goldSoft)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
-                  <Svg size={20} stroke="var(--l-gold)" w={1.8}><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h3" /></Svg></span>
+                <span style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--l-accentSoft)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+                  <Svg size={20} stroke="var(--l-accent)" w={1.8}><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h3" /></Svg></span>
                 <div style={{ flex: 1, minWidth: 160 }}><div style={{ fontSize: 16, fontWeight: 600 }}>{k.assignment}</div><div className="ld-tab" style={{ fontSize: 13, color: 'var(--l-text2)' }}>{k.submitted}</div></div>
-                <div style={{ width: 160, height: 8, borderRadius: 4, background: 'var(--l-surface2)', overflow: 'hidden' }}><div style={{ width: '75%', height: '100%', background: 'var(--l-gold)', borderRadius: 4 }} /></div>
+                <div style={{ width: 160, height: 8, borderRadius: 4, background: 'var(--l-surface2)', overflow: 'hidden' }}><div style={{ width: '75%', height: '100%', background: 'var(--l-accent)', borderRadius: 4 }} /></div>
               </div>
               <div className="ld-gb-wrap">
                 <table className="ld-gb">
@@ -599,7 +599,7 @@ function Classroom({ c, lang }) {
           <div className="ld-waitlist-row">
             <input id="wl-email" className="ld-input" type="email" autoComplete="email" placeholder={k.placeholder} value={email}
               onChange={(e) => { setEmail(e.target.value); if (status && status !== 'busy') setStatus(null); }} aria-invalid={status === 'invalid'} />
-            <button type="submit" className="ld-btn ld-btn-gold" disabled={status === 'busy'}>{k.join}</button>
+            <button type="submit" className="ld-btn ld-btn-primary" disabled={status === 'busy'}>{k.join}</button>
           </div>
           {status === 'ok' && <p className="ld-note ok" role="status"><Check color="var(--l-good)" size={14} /> {k.joined}</p>}
           {status === 'invalid' && <p className="ld-note err" role="alert">{k.invalid}</p>}
@@ -615,11 +615,11 @@ function Pricing({ c, vars, scrollTo }) {
   return (
     <section className="ld-sec">
       <div className="ld-wrap ld-price">
-        <div className="ld-card gold ld-price-hi ld-reveal">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}><span className="ld-eyebrow">{p.students}</span><span className="ld-chip gold">{p.beta}</span></div>
+        <div className="ld-card accent ld-price-hi ld-reveal">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}><span className="ld-eyebrow">{p.students}</span><span className="ld-chip accent">{p.beta}</span></div>
           <div><h3 className="ld-disp">{p.free}</h3><p style={{ marginTop: 8, fontSize: 17 }}>{p.freeSub}</p></div>
           <div className="ld-checks">{p.items.map((x) => <span key={x}><Check />{fill(x, vars)}</span>)}</div>
-          <button className="ld-btn ld-btn-gold" style={{ alignSelf: 'flex-start' }} onClick={() => go('signup')}>{c.startFree}</button>
+          <button className="ld-btn ld-btn-primary" style={{ alignSelf: 'flex-start' }} onClick={() => go('signup')}>{c.startFree}</button>
         </div>
         <div className="ld-card ld-reveal d1">
           <span className="ld-eyebrow">{p.schools}</span>
@@ -661,9 +661,9 @@ function Final({ c }) {
       <div className="ld-final-glow" aria-hidden="true" />
       <div className="ld-wrap ld-reveal">
         <Raven size={96} id="lg-c" />
-        <h2 className="ld-disp">{f.a}<span className="ld-gold-grad ld-tab">1500</span>{f.b}<em className="ld-serif">{f.c}</em></h2>
+        <h2 className="ld-disp">{f.a}<span className="ld-accent-grad ld-tab">1500</span>{f.b}<em className="ld-serif">{f.c}</em></h2>
         <p style={{ color: '#a1a1a6', fontSize: 19, maxWidth: 520 }}>{f.sub}</p>
-        <button className="ld-btn ld-btn-gold ld-btn-lg" onClick={() => go('signup')}>{f.cta}</button>
+        <button className="ld-btn ld-btn-primary ld-btn-lg" onClick={() => go('signup')}>{f.cta}</button>
       </div>
     </section>
   );

@@ -42,6 +42,8 @@ class StudentProfile(Base):
     region: Mapped[str] = mapped_column(String(8), default="US")  # US | Asia | all
     lang: Mapped[str] = mapped_column(String(4), default="en")
     theme: Mapped[str | None] = mapped_column(String(8))  # light | dark | None = follow device
+    daily_goal: Mapped[int | None] = mapped_column(Integer)  # questions per day; None = default (20)
+    onboarded_at: Mapped[datetime | None] = mapped_column(UTCDateTime)  # finished (or skipped) the first-run setup
 
     user: Mapped[User] = relationship(back_populates="profile")
 

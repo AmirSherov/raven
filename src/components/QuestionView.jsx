@@ -1,16 +1,18 @@
 import { skillIndex, domainIndex, SOURCES } from '../data/taxonomy';
 import { useT } from '../i18n';
+import BookmarkButton from './Bookmark';
 
-export function QuestionMeta({ q }) {
+export function QuestionMeta({ q, save = true }) {
   const t = useT();
   const src = SOURCES.find((s) => s.id === q.source);
   return (
-    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
       <span className={`chip ${q.difficulty}`}>{t(q.difficulty[0].toUpperCase() + q.difficulty.slice(1))}</span>
       <span className="chip">{t(skillIndex[q.skill]?.name)}</span>
       <span className="chip hide-sm">{t(domainIndex[q.domain]?.name)}</span>
       <span className="chip">{t(q.region === 'US' ? 'US form' : 'Asian form')}</span>
-      {src && <span className="chip gold">{t(src.name)}</span>}
+      {src && <span className="chip accent">{t(src.name)}</span>}
+      {save && <span style={{ marginLeft: 'auto' }}><BookmarkButton qid={q.id} compact /></span>}
     </div>
   );
 }

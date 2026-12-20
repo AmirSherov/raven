@@ -30,3 +30,26 @@ Object.assign(Icon, {
   eye: (p) => <svg {...base} {...p}><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>,
   check: (p) => <svg {...base} {...p}><path d="M5 12.5l4.5 4.5L19 7" /></svg>,
 });
+
+Object.assign(Icon, {
+  star: (p) => <svg {...base} {...p}><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5Z" /></svg>,
+  bookmark: (p) => <svg {...base} {...p}><path d="M6 4h12v17l-6-4-6 4V4Z" /></svg>,
+  search: (p) => <svg {...base} {...p}><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>,
+  chevron: (p) => <svg {...base} viewBox="0 0 8 13" strokeWidth="2" {...p}><path d="M1.5 1.5l5 5-5 5" /></svg>,
+  bolt: (p) => <svg {...base} {...p}><path d="M13 3L5 13.5h6L10 21l8-10.5h-6L13 3Z" /></svg>,
+  trophy: (p) => <svg {...base} {...p}><path d="M8 4h8v5a4 4 0 0 1-8 0V4ZM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4v3h-4z" /></svg>,
+  download: (p) => <svg {...base} {...p}><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>,
+  refresh: (p) => <svg {...base} {...p}><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4" /></svg>,
+  clock: (p) => <svg {...base} {...p}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>,
+  plus: (p) => <svg {...base} {...p}><path d="M12 5v14M5 12h14" /></svg>,
+  insights: (p) => <svg {...base} {...p}><path d="M4 19h16M7 15l3-4 3 2 4-6" /><circle cx="17" cy="7" r="1.2" /></svg>,
+  play: (p) => <svg {...base} {...p}><path d="M8 5.5v13l10-6.5-10-6.5Z" /></svg>,
+  arrow: (p) => <svg {...base} {...p}><path d="M5 12h14M13 6l6 6-6 6" /></svg>,
+  plan: (p) => <svg {...base} {...p}><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3v4M16 3v4M4 10h16M9 15l2 2 4-4" /></svg>,
+  history: (p) => <svg {...base} {...p}><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></svg>,
+  calc: (p) => <svg {...base} {...p}><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M8 7h8M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 18h.01M12 18h4" /></svg>,
+  formula: (p) => <svg {...base} {...p}><path d="M4 6h16M4 12h10M4 18h7" /><path d="M17 15l4 4M21 15l-4 4" /></svg>,
+  highlight: (p) => <svg {...base} {...p}><path d="M9 11l6-6 4 4-6 6M9 11l-4 4v4h4l4-4M9 11l4 4" /></svg>,
+  diag: (p) => <svg {...base} {...p}><path d="M4 19h16M6 16l4-5 3 3 5-7" /><circle cx="18" cy="7" r="1.5" /></svg>,
+  home: (p) => <svg {...base} {...p}><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1v-8Z" /></svg>,
+});

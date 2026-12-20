@@ -16,7 +16,7 @@ function ClassCard({ g, staff }) {
     <button className={`card class-card gc-${g.color}`} onClick={() => go('classes/' + g.id)}>
       <div className="class-card-top">
         <h3>{g.name}</h3>
-        {staff ? (g.toReview > 0 && <span className="chip medium">{t('{n} to review', { n: g.toReview })}</span>) : (g.openHomework > 0 && <span className="chip gold">{t('{n} homework', { n: g.openHomework })}</span>)}
+        {staff ? (g.toReview > 0 && <span className="chip medium">{t('{n} to review', { n: g.toReview })}</span>) : (g.openHomework > 0 && <span className="chip accent">{t('{n} homework', { n: g.openHomework })}</span>)}
       </div>
       <div className="muted">{scheduleText(t, g.schedule)}</div>
       <div className="class-card-foot">
@@ -38,12 +38,12 @@ function TeacherList({ user }) {
         <div><p className="eyebrow">{t('Classroom')}</p><h1 className="title">{t('Your groups')}</h1><p className="subtitle">{t('Schedule lessons, give homework and follow every student.')}</p></div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <div className="seg"><button className={!archived ? 'on' : ''} onClick={() => setArchived(false)}>{t('Active')}</button><button className={archived ? 'on' : ''} onClick={() => setArchived(true)}>{t('Archived')}</button></div>
-          <button className="btn btn-gold" onClick={() => setCreating(true)}>+ {t('New group')}</button>
+          <button className="btn btn-primary" onClick={() => setCreating(true)}>+ {t('New group')}</button>
         </div>
       </div>
       <Err>{error}</Err>
       {loading && !data && <Loading />}
-      {data && !data.length && (archived ? <Empty title={t('No archived groups')} /> : <Empty title={t('Create your first group')} text={t('A group is a class of students with its own schedule, lessons and homework.')} action={<button className="btn btn-gold" onClick={() => setCreating(true)}>{t('Create group')}</button>} />)}
+      {data && !data.length && (archived ? <Empty title={t('No archived groups')} /> : <Empty title={t('Create your first group')} text={t('A group is a class of students with its own schedule, lessons and homework.')} action={<button className="btn btn-primary" onClick={() => setCreating(true)}>{t('Create group')}</button>} />)}
       <div className="grid g3">{data?.map((g) => <ClassCard key={g.id} g={g} staff />)}</div>
             {creating && (
         <Modal title={t('New group')} onClose={() => setCreating(false)} wide>
@@ -79,7 +79,7 @@ function StudentList() {
         <h3>{t('Join a class')}</h3>
         <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
           <input className="input" style={{ flex: 1, textTransform: 'uppercase', letterSpacing: '0.12em' }} value={code} maxLength={12} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && code.trim().length >= 4) join(); }} placeholder={t('Join code')} aria-label={t('Join code')} />
-          <button className="btn btn-gold" disabled={busy || code.trim().length < 4} onClick={join}>{t('Join')}</button>
+          <button className="btn btn-primary" disabled={busy || code.trim().length < 4} onClick={join}>{t('Join')}</button>
         </div>
         <Err>{err}</Err>
       </div>

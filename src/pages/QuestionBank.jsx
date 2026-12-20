@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore, recordAnswer, createSession } from '../store';
 import { useT } from '../i18n';
 import { allQuestions, filterQuestions, isCorrect, getQuestion } from '../data/bank';
@@ -7,6 +7,7 @@ import { go } from '../router';
 
 import { Passage, Choices, Explanation, QuestionMeta } from '../components/QuestionView';
 import { Icon } from '../components/Icons';
+import { Modal } from '../components/Modal';
 
 const PAGE = 30;
 
@@ -14,19 +15,18 @@ function QuestionModal({ q, onClose, onNext }) {
   const t = useT();
   const [resp, setResp] = useState(null);
   const [checked, setChecked] = useState(false);
+  // "Next question" swaps the content inside the same dialog instead of re-opening it.
+  useEffect(() => { setResp(null); setChecked(false); document.querySelector('.ui-modal-body')?.scrollTo(0, 0); }, [q.id]);
   const ok = checked && isCorrect(q, resp);
   const check = () => { recordAnswer(q.id, resp); setChecked(true); };
   const askTutor = () => {
     go(`tutor?q=${encodeURIComponent(q.id)}${resp != null && resp !== '' ? `&a=${encodeURIComponent(resp)}` : ''}`);
   };
   return (
-    <div className="modal-back" onClick={onClose}>
-      <div className="modal" style={{ width: 'min(860px, 100%)' }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 16 }}>
-          <QuestionMeta q={q} />
-          <button className="icon-btn" style={{ width: 32, height: 32 }} onClick={onClose} aria-label={t('Close')}><Icon.close style={{ width: 16 }} /></button>
-        </div>
-        <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 8 }}>#{q.id}</div>
+    <Modal onClose={onClose} size="xl" label={`#${q.id}`} head={<QuestionMeta q={q} />} subtitle={`#${q.id}`}
+      footer={!checked
+        ? <button className="btn btn-primary" disabled={resp == null || resp === ''} onClick={check}>{t("Check answer")}</button>
+        : <button className="btn btn-primary" onClick={onNext}>{t("Next question")}</button>}>
         <Passage q={q} />
         <p className="q-prompt" style={{ marginTop: 14 }}>{q.prompt}</p>
         <Choices q={q} value={resp} onChange={(v) => !checked && setResp(v)} reveal={checked} locked={checked} />
@@ -36,13 +36,7 @@ function QuestionModal({ q, onClose, onNext }) {
             <Explanation q={q} onAskTutor={askTutor} />
           </>
         )}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
-          {!checked
-            ? <button className="btn btn-gold" disabled={resp == null || resp === ''} onClick={check}>{t("Check answer")}</button>
-            : <button className="btn btn-gold" onClick={onNext}>{t("Next question")}</button>}
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -100,8 +94,8 @@ export default function QuestionBank() {
           const total = d.skills.reduce((a, s) => a + (counts[s.id] || 0), 0);
           const done = Object.keys(attempts).filter((id) => skillIndex[id.replace(/-\d+$/, '')]?.domain === d.id).length;
           return (
-            <button key={d.id} className={`card qcard ${f.domain === d.id ? 'gold' : ''}`} style={{ textAlign: 'left' }} onClick={() => { setF((p) => ({ ...p, section: d.section, domain: d.id, skill: 'all' })); setPage(0); }}>
-              <div className="stat-label" style={{ color: 'var(--gold)' }}>{t(d.section === 'rw' ? 'Reading & Writing' : 'Math')}</div>
+            <button key={d.id} className={`card qcard ${f.domain === d.id ? 'accent' : ''}`} style={{ textAlign: 'left' }} onClick={() => { setF((p) => ({ ...p, section: d.section, domain: d.id, skill: 'all' })); setPage(0); }}>
+              <div className="stat-label" style={{ color: 'var(--accent)' }}>{t(d.section === 'rw' ? 'Reading & Writing' : 'Math')}</div>
               <h3 style={{ marginTop: 6 }}>{t(d.name)}</h3>
               <div className="muted">{d.skills.length} {t.n(d.skills.length, 'skill')} · {total} {t.n(total, 'question')}</div>
               <div className="progress" style={{ marginTop: 10 }}><span style={{ width: `${total ? (done / total) * 100 : 0}%` }} /></div>
@@ -145,7 +139,7 @@ export default function QuestionBank() {
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
         <div className="muted" style={{ color: 'var(--text-2)' }}>{t('{n} matching questions', { n: list.length })}</div>
-        <button className="btn btn-gold btn-sm" disabled={!list.length} onClick={practiceThese}>{t("Practice 15 from this set")}</button>
+        <button className="btn btn-primary btn-sm" disabled={!list.length} onClick={practiceThese}>{t("Practice 15 from this set")}</button>
       </div>
 
       <div className="card">
@@ -174,7 +168,7 @@ export default function QuestionBank() {
       )}
 
       {open && getQuestion(open) && (
-        <QuestionModal key={open} q={getQuestion(open)} onClose={() => setOpen(null)}
+        <QuestionModal q={getQuestion(open)} onClose={() => setOpen(null)}
           onNext={() => { const next = list[(openIdx + 1) % list.length] || list[0]; setOpen(next && next.id !== open ? next.id : null); }} />
       )}
     </div>

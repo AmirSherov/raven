@@ -61,7 +61,7 @@ export default function ChatList({ chats, activeId, query, onQuery, onNew, onOpe
   (chats || []).forEach((c) => { (groups[bucket(c, now)] ||= []).push(c); });
   return (
     <div className="tu-list">
-      <button className="btn btn-gold tu-new" onClick={onNew}><span style={{ fontSize: 18, lineHeight: 1 }}>+</span> {t('New chat')}</button>
+      <button className="btn btn-primary tu-new" onClick={onNew}><span style={{ fontSize: 18, lineHeight: 1 }}>+</span> {t('New chat')}</button>
       <div className="tu-search">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         <input value={query} onChange={(e) => onQuery(e.target.value)} placeholder={t('Search chats')} aria-label={t('Search chats')} />

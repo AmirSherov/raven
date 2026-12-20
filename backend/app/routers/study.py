@@ -1,17 +1,19 @@
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db, utcnow
+from ..schemas.base import ms
 from ..deps import current_user
-from ..models import Question, SessionQuestion, TestSession, User
-from ..schemas.study import AnswerIn, AnswerOut, SessionCreate, SessionFinish, SessionPatch, SessionQuestionPatch
-from ..services.grading import normalize_response, score_session
+from ..models import Assignment, AssignmentProgress, Bookmark, Group, GroupMember, Question, SessionQuestion, TestSession, User
+from ..schemas.study import BookmarkIn, AnswerIn, AnswerOut, SessionCreate, SessionFinish, SessionPatch, SessionQuestionPatch
+from ..services.grading import is_correct, normalize_response, score_session
 from ..services.progress import mark_active, record_answer
 from ..services.serialize import SESSION_LIMIT, session_out
 from ..services.sessions import new_session_id
+from ..services.plan import complete_from_session
 
 router = APIRouter(prefix="/api", tags=["study"])
 
@@ -124,8 +126,67 @@ def finish_session(sid: str, body: SessionFinish | None = None, user: User = Dep
     if s.config.get("mode") != "retry":  # mistake reviews update the ledger only
         s.score = score_session(pairs)
     s.status, s.finished_at, s.updated_at = "done", utcnow(), utcnow()
+    _complete_assignment(db, user, s)
+    if isinstance(s.config, dict) and s.config.get("planTaskId") is not None:
+        complete_from_session(db, user, s.config.get("planTaskId"), s.id, sum(1 for q, r in pairs if is_correct(q, r)), len(pairs))
     db.commit()
     return session_out(s)
+
+
+def _complete_assignment(db: Session, user: User, s: TestSession) -> None:
+    """A finished practice set that came from homework marks the homework done and stores its auto-graded score."""
+    aid = s.config.get("assignmentId") if isinstance(s.config, dict) else None
+    if not isinstance(aid, int) or not s.score:
+        return
+    a = db.get(Assignment, aid)
+    if not a or not a.practice:
+        return
+    g = db.get(Group, a.group_id)
+    member = db.scalar(select(GroupMember.user_id).where(GroupMember.group_id == a.group_id, GroupMember.user_id == user.id))
+    if not g or g.is_archived or member is None:
+        return
+    p = db.get(AssignmentProgress, (a.id, user.id))
+    if not p:
+        p = AssignmentProgress(assignment_id=a.id, user_id=user.id, comment="")
+        db.add(p)
+    prev = p.score or {}
+    sc = {k: s.score.get(k) for k in ("correct", "count", "total", "rw", "math")}
+    sc["sessionId"] = s.id
+    sc["attempts"] = int(prev.get("attempts", 0)) + 1
+    # Keep the best attempt so a retry never lowers the result the teacher sees.
+    if prev and (prev.get("correct") or 0) > (sc.get("correct") or 0):
+        sc = {**prev, "attempts": sc["attempts"]}
+    p.score = sc
+    if not p.done_at:
+        p.done_at = utcnow()
+
+
+# =====================================================================  bookmarks
+@router.get("/bookmarks")
+def list_bookmarks(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return {b.question_id: {"note": b.note, "at": ms(b.created_at)} for b in db.scalars(select(Bookmark).where(Bookmark.user_id == user.id))}
+
+
+@router.put("/bookmarks/{qid}")
+def save_bookmark(qid: str, body: BookmarkIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if not db.get(Question, qid):
+        raise HTTPException(404, "Question not found")
+    b = db.get(Bookmark, (user.id, qid))
+    if not b:
+        if (db.scalar(select(func.count()).select_from(Bookmark).where(Bookmark.user_id == user.id)) or 0) >= 2000:
+            raise HTTPException(400, "You have too many saved questions")
+        b = Bookmark(user_id=user.id, question_id=qid)
+        db.add(b)
+    b.note = body.note.strip()
+    db.commit()
+    return {"note": b.note, "at": ms(b.created_at)}
+
+
+@router.delete("/bookmarks/{qid}", status_code=204)
+def delete_bookmark(qid: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    db.execute(delete(Bookmark).where(Bookmark.user_id == user.id, Bookmark.question_id == qid))
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.delete("/sessions/{sid}", status_code=204)

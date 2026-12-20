@@ -1,6 +1,7 @@
 import { useStore, deleteSession } from '../store';
 import { go } from '../router';
 import { useT } from '../i18n';
+import { confirmDialog } from '../components/Modal';
 
 export default function InProgress() {
   const t = useT();
@@ -19,7 +20,7 @@ export default function InProgress() {
       </div>
 
       <div className="card">
-        {open.length === 0 && <div className="empty"><h3>{t('No unfinished tests')}</h3><p>{t('Use Save & Exit during a test to come back to it later.')}</p><button className="btn btn-gold" onClick={() => go('practice')}>{t('Start a test')}</button></div>}
+        {open.length === 0 && <div className="empty"><h3>{t('No unfinished tests')}</h3><p>{t('Use Save & Exit during a test to come back to it later.')}</p><button className="btn btn-primary" onClick={() => go('practice')}>{t('Start a test')}</button></div>}
         {open.map((x) => {
           const n = Object.values(x.answers).filter((v) => v != null && v !== '').length;
           const left = x.config.minutes ? Math.ceil(Math.max(0, x.config.minutes * 60 - x.elapsed) / 60) : null;
@@ -34,8 +35,8 @@ export default function InProgress() {
                 <div className="progress" style={{ maxWidth: 420 }}><span style={{ width: `${(n / x.qids.length) * 100}%` }} /></div>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
-                <button className="btn btn-ghost btn-sm" onClick={() => { if (confirm(t('Delete this unfinished test?'))) deleteSession(x.id); }}>{t('Delete')}</button>
-                <button className="btn btn-gold btn-sm" onClick={() => go('test/' + x.id)}>{t('Resume')}</button>
+                <button className="btn btn-ghost btn-sm" onClick={async () => { if (await confirmDialog(t('Delete this unfinished test?'), { confirmLabel: t('Delete') })) deleteSession(x.id); }}>{t('Delete')}</button>
+                <button className="btn btn-primary btn-sm" onClick={() => go('test/' + x.id)}>{t('Resume')}</button>
               </div>
             </div>
           );
@@ -52,7 +53,7 @@ export default function InProgress() {
                   <div className="ttl">{x.config.title}</div>
                   <div style={{ fontSize: 13, color: 'var(--text-2)' }}>{t.dateTime(x.finishedAt)} · {t('{a}/{n} correct', { a: x.score?.correct, n: x.score?.count })}</div>
                 </div>
-                <div style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600 }} className="gold-text">{x.score?.total}</div>
+                <div style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600 }} className="accent-text">{x.score?.total}</div>
                 <button className="btn btn-ghost btn-sm" onClick={() => go('results/' + x.id)}>{t('View')}</button>
               </div>
             ))}

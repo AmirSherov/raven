@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { api, ApiError, clearTokens, getTokens, setAuthLostHandler, setTokens, TOKENS_STORAGE_KEY } from './api';
 import { getQuestion, isCorrect, setQuestions } from './data/bank';
+import { refreshOverview } from './pages/classes/classesState';
 
 // ---------------------------------------------------------------------------
 // Client state mirrors the server database. Every change is applied locally first (instant UI) and then
@@ -26,8 +27,9 @@ const guessLang = () => lsGet(LANG_KEY) || ((navigator.language || '').toLowerCa
 const EMPTY = () => ({
   phase: 'boot', // boot → anon | ready
   user: null,    // { id, email, name, role, avatarUrl, createdAt }
-  profile: { name: '', goal: 1500, examDate: defaultExamDate(), region: 'US', lang: guessLang(), theme: lsGet(THEME_KEY) || undefined },
-  attempts: {},  // qid -> { count, correctCount, last, lastAt }
+  profile: { name: '', goal: 1500, examDate: defaultExamDate(), region: 'US', lang: guessLang(), theme: lsGet(THEME_KEY) || undefined, dailyGoal: 20 },
+  attempts: {},
+  bookmarks: {}, // qid -> { note, at }  // qid -> { count, correctCount, last, lastAt }
   mistakes: {},  // qid -> { response, at }
   sessions: [],
   activity: [],  // ISO dates with practice
@@ -122,7 +124,7 @@ function applyServerState(data) {
     ...s, phase: 'ready',
     user: { id: u.id, email: u.email, name: u.name, role: u.role, avatarUrl: u.avatarUrl, createdAt: u.createdAt },
     profile: profileFromUser(u, s.profile),
-    attempts: data.attempts, mistakes: data.mistakes, sessions: data.sessions, activity: data.activity,
+    attempts: data.attempts, mistakes: data.mistakes, sessions: data.sessions, activity: data.activity, bookmarks: data.bookmarks || {},
   }));
   lsSet(LANG_KEY, state.profile.lang);
   lsSet(THEME_KEY, state.profile.theme);
@@ -130,7 +132,7 @@ function applyServerState(data) {
 
 function profileFromUser(u, prev) {
   const p = u.profile;
-  return { name: u.name, goal: p.goal, examDate: p.examDate || prev.examDate || defaultExamDate(), region: p.region, lang: p.lang, theme: p.theme || undefined };
+  return { name: u.name, goal: p.goal, examDate: p.examDate || prev.examDate || defaultExamDate(), region: p.region, lang: p.lang, theme: p.theme || undefined, dailyGoal: p.dailyGoal || 20, onboarded: p.onboarded !== false };
 }
 
 async function loadBank() {
@@ -239,8 +241,9 @@ export function updateProfile(patch) {
   schedule('profile', async () => {
     const d = profileDirty; profileDirty = {};
     const body = {};
-    for (const k of ['goal', 'examDate', 'region', 'lang']) if (k in d && d[k]) body[k] = d[k];
+    for (const k of ['goal', 'examDate', 'region', 'lang', 'dailyGoal']) if (k in d && d[k]) body[k] = d[k];
     if ('theme' in d) body.theme = d.theme || null;
+    if ('onboarded' in d) body.onboarded = !!d.onboarded;
     if ('name' in d && d.name.trim()) body.name = d.name.trim();
     if (Object.keys(body).length) await api.patch('/me', body);
   }, 600);
@@ -379,6 +382,7 @@ export function finishSession(id, { stage } = {}) {
     const done = await api.post(`/sessions/${id}/finish`, { elapsed, ...(stage ? { stage } : {}) });
     mapSession(id, () => done);
     resync(); // pick up the server's view of attempts/mistakes
+    if (session.config.assignmentId) refreshOverview(true); // homework was auto-submitted
   });
 }
 
@@ -388,7 +392,100 @@ export function resetAll() {
   enqueue(() => api.del('/me/progress'));
 }
 
+// ---------- bookmarks ----------
+export function toggleBookmark(qid) {
+  const on = !!state.bookmarks[qid];
+  set((s) => {
+    const bookmarks = { ...s.bookmarks };
+    if (on) delete bookmarks[qid]; else bookmarks[qid] = { note: '', at: Date.now() };
+    return { ...s, bookmarks };
+  });
+  enqueue(() => (on ? api.del('/bookmarks/' + encodeURIComponent(qid)) : api.put('/bookmarks/' + encodeURIComponent(qid), { note: '' })));
+  return !on;
+}
+
+export function setBookmarkNote(qid, note) {
+  set((s) => ({ ...s, bookmarks: { ...s.bookmarks, [qid]: { at: Date.now(), ...s.bookmarks[qid], note } } }));
+  schedule('bm:' + qid, () => api.put('/bookmarks/' + encodeURIComponent(qid), { note: (state.bookmarks[qid]?.note || '').slice(0, 4000) }), 700);
+}
+
 // ---------- derived ----------
+const DAY_MS = 86400000;
+const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+
+/** Distinct questions answered since local midnight (bank checks and finished tests). */
+export function answeredToday(attempts) {
+  const from = startOfToday();
+  let n = 0;
+  for (const a of Object.values(attempts)) if (a.lastAt >= from) n++;
+  return n;
+}
+
+/** Answers per day for the last `days` days (oldest first), from the per-question ledger. */
+export function answersByDay(attempts, days = 14) {
+  const from = startOfToday() - (days - 1) * DAY_MS;
+  const out = Array.from({ length: days }, (_, i) => ({ day: from + i * DAY_MS, n: 0 }));
+  for (const a of Object.values(attempts)) {
+    if (!a.lastAt || a.lastAt < from) continue;
+    const i = Math.floor((a.lastAt - from) / DAY_MS);
+    if (out[i]) out[i].n++;
+  }
+  return out;
+}
+
+const DIFF_W = { easy: 0.8, medium: 1, hard: 1.25 };
+
+/**
+ * Predicted SAT score with an honest range. Blends recent full/half tests with bank accuracy
+ * (difficulty-weighted); the range narrows as evidence grows.
+ */
+export function estimateScore(attempts, sessions) {
+  const sec = { rw: { w: 0, c: 0, n: 0 }, math: { w: 0, c: 0, n: 0 } };
+  for (const [qid, a] of Object.entries(attempts)) {
+    const q = getQuestion(qid); if (!q) continue;
+    const w = DIFF_W[q.difficulty] || 1;
+    const p = sec[q.section]; p.w += w; p.n += 1; if (a.last) p.c += w;
+  }
+  const fromBank = (p) => (p.n >= 5 ? 200 + 600 * Math.min(1, p.c / p.w) : null);
+  const tests = sessions.filter((x) => x.status === 'done' && x.score && x.config.mode !== 'retry' && x.qids.length >= 20)
+    .sort((a, b) => b.finishedAt - a.finishedAt).slice(0, 3);
+  const testAvg = (k) => { const v = tests.map((x) => x.score[k]).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const part = (k) => {
+    const b = fromBank(sec[k]); const t = testAvg(k);
+    if (b == null && t == null) return null;
+    if (b == null) return t; if (t == null) return b;
+    return t * 0.6 + b * 0.4;
+  };
+  const rw = part('rw'), math = part('math');
+  if (rw == null && math == null) return null;
+  const round10 = (v) => Math.round(v / 10) * 10;
+  const r = round10(rw ?? math), m = round10(math ?? rw);
+  const evidence = sec.rw.n + sec.math.n + tests.length * 60;
+  const spread = Math.max(30, Math.round(140 - Math.sqrt(evidence) * 6) / 10 * 10);
+  const total = r + m;
+  return {
+    total, rw: rw == null ? null : r, math: math == null ? null : m,
+    low: Math.max(400, round10(total - spread)), high: Math.min(1600, round10(total + spread)),
+    evidence, tests: tests.length, partial: rw == null || math == null,
+  };
+}
+
+/** XP: 10 per correct answer, 3 per wrong one, 50 per finished test. Levels grow by 250 XP each. */
+export function xpOf(attempts, sessions) {
+  let xp = 0;
+  for (const a of Object.values(attempts)) xp += a.correctCount * 10 + (a.count - a.correctCount) * 3;
+  xp += sessions.filter((x) => x.status === 'done' && x.config.mode !== 'retry').length * 50;
+  const level = Math.floor(Math.sqrt(xp / 125)) + 1;
+  const base = 125 * (level - 1) ** 2, next = 125 * level ** 2;
+  return { xp, level, into: xp - base, need: next - base };
+}
+
+/** Mistakes at least a day old: due for a spaced second look (recall works best after a short gap). */
+export function dueMistakes(mistakes) {
+  const now = Date.now();
+  return Object.entries(mistakes).filter(([, m]) => now - m.at >= DAY_MS).map(([qid]) => qid);
+}
+
 export function streak(activity) {
   const set1 = new Set(activity);
   let n = 0;

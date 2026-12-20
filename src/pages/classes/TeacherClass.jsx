@@ -6,18 +6,22 @@ import GroupForm from './GroupForm';
 import HomeworkTab from './Homework';
 import LessonsTab from './Lessons';
 import StudentsTab from './Students';
+import InsightsTab from './Insights';
+import StudentReport from './StudentReport';
+import { skillIndex } from '../../data/taxonomy';
 import { Err, Loading, fmtWhen, scheduleText, useAsync } from './shared';
+import { confirmDialog } from '../../components/Modal';
 
 function Settings({ gid, group, reload }) {
   const t = useT();
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState('');
   const archive = async () => {
-    if (!window.confirm(group.isArchived ? t('Restore this group?') : t('Archive this group? Students will no longer see it, but nothing is deleted.'))) return;
+    if (!await confirmDialog(group.isArchived ? t('Restore this group?') : t('Archive this group? Students will no longer see it, but nothing is deleted.'))) return;
     try { await api.patch(`/groups/${gid}`, { isArchived: !group.isArchived }); group.isArchived ? reload() : go('classes'); } catch (e) { setErr(e.message); }
   };
   const remove = async () => {
-    if (!window.confirm(t('Permanently delete “{name}” with all its lessons, homework and files?', { name: group.name }))) return;
+    if (!await confirmDialog(t('Permanently delete “{name}” with all its lessons, homework and files?', { name: group.name }))) return;
     try { await api.del(`/groups/${gid}`); go('classes'); } catch (e) { setErr(e.message); }
   };
   return (
@@ -44,12 +48,19 @@ export default function TeacherClass({ id }) {
   const [tab, setTab] = useState(() => sessionStorage.getItem('raven-class-tab') || 'homework');
   useEffect(() => { try { sessionStorage.setItem('raven-class-tab', tab); } catch { /* ignore */ } }, [tab]);
   const { data: g, error, reload, loading } = useAsync(() => api.get(`/groups/${gid}`), [gid]);
+  const [report, setReport] = useState(null);
+  const [preset, setPreset] = useState(null);
+  const assignSkill = (skill) => {
+    setReport(null);
+    setPreset({ title: t('Practice · {name}', { name: t(skillIndex[skill]?.name || skill) }), presetPractice: { skill, count: 10, difficulty: 'all', section: 'all' } });
+    setTab('homework');
+  };
   if (error && !g) return <div className="page"><button className="btn btn-ghost btn-sm" onClick={() => go('classes')}>← {t('All classes')}</button><div style={{ height: 14 }} /><Err>{error}</Err></div>;
   if (!g) return <div className="page"><Loading /></div>;
-  const tabs = [['homework', t('Homework')], ['lessons', t('Lessons')], ['students', `${t('Students')} · ${g.memberCount}`], ['settings', t('Settings')]];
+  const tabs = [['homework', t('Homework')], ['insights', t('Insights')], ['students', `${t('Students')} · ${g.memberCount}`], ['lessons', t('Lessons')], ['settings', t('Settings')]];
   return (
     <div className="page" style={{ opacity: loading ? 0.85 : 1 }}>
-      <button className="btn btn-ghost btn-sm" onClick={() => go('classes')}>← {t('All classes')}</button>
+      <button className="btn btn-plain btn-sm" style={{ paddingLeft: 0 }} onClick={() => go('classes')}>‹ {t('All classes')}</button>
       <div className={`class-hero gc-${g.color}`} style={{ marginTop: 14 }}>
         <div style={{ flex: 1, minWidth: 220 }}>
           <h1 className="title" style={{ fontSize: 32 }}>{g.name}{g.isArchived && <span className="chip" style={{ marginLeft: 12, verticalAlign: 'middle' }}>{t('Archived')}</span>}</h1>
@@ -58,14 +69,16 @@ export default function TeacherClass({ id }) {
         </div>
         <div className="class-next">
           <small>{t('Next lesson')}</small>
-          {g.nextLesson ? <><b>{fmtWhen(t, g.nextLesson.startsAt)}</b>{g.nextLesson.title && <span>{g.nextLesson.title}</span>}{g.nextLesson.meetingUrl && <a className="btn btn-gold btn-sm" href={g.nextLesson.meetingUrl} target="_blank" rel="noopener noreferrer">{t('Open lesson link')}</a>}</> : <b>—</b>}
+          {g.nextLesson ? <><b>{fmtWhen(t, g.nextLesson.startsAt)}</b>{g.nextLesson.title && <span>{g.nextLesson.title}</span>}{g.nextLesson.meetingUrl && <a className="btn btn-primary btn-sm" href={g.nextLesson.meetingUrl} target="_blank" rel="noopener noreferrer">{t('Open lesson link')}</a>}</> : <b>—</b>}
         </div>
       </div>
       <div style={{ margin: '20px 0 18px', overflowX: 'auto' }}><div className="seg">{tabs.map(([v, l]) => <button key={v} className={tab === v ? 'on' : ''} onClick={() => setTab(v)}>{l}</button>)}</div></div>
-      {tab === 'homework' && <HomeworkTab gid={gid} group={g} reload={reload} />}
+      {tab === 'homework' && <HomeworkTab gid={gid} group={g} reload={reload} preset={preset} clearPreset={() => setPreset(null)} />}
+      {tab === 'insights' && <InsightsTab gid={gid} group={g} onOpenStudent={setReport} onAssignSkill={assignSkill} />}
       {tab === 'lessons' && <LessonsTab gid={gid} group={g} reload={reload} />}
-      {tab === 'students' && <StudentsTab gid={gid} group={g} reload={reload} />}
+      {tab === 'students' && <StudentsTab gid={gid} group={g} reload={reload} onOpenStudent={setReport} />}
       {tab === 'settings' && <Settings gid={gid} group={g} reload={reload} />}
+      {report && <StudentReport gid={gid} uid={report} onClose={() => setReport(null)} onAssign={assignSkill} />}
     </div>
   );
 }

@@ -10,9 +10,9 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from .config import get_settings
-from .database import Base, SessionLocal, engine
-from .routers import admin, auth, classroom, content, me, public, study, tutor
-from .services.seed import ensure_admin, seed_content
+from .database import Base, SessionLocal, engine, ensure_columns
+from .routers import admin, auth, classroom, content, me, plan, public, study, tutor
+from .services.seed import backfill_onboarding, ensure_admin, seed_content
 from .services.tutor_store import migrate_legacy
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -25,8 +25,10 @@ async def lifespan(app: FastAPI):
     s.data_dir.mkdir(parents=True, exist_ok=True)
     s.avatars_dir.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(engine)
+    ensure_columns(engine)
     with SessionLocal() as db:
         seed_content(db)
+        backfill_onboarding(db)
         ensure_admin(db)
         migrate_legacy(db)
     log.info("Raven SAT API ready (db=%s)", "sqlite" if s.is_sqlite else "postgres")
@@ -58,7 +60,7 @@ def create_app() -> FastAPI:
         log.exception("Unhandled error on %s %s", request.method, request.url.path)
         return JSONResponse({"detail": "Internal server error"}, status_code=500)
 
-    for r in (auth.router, me.router, content.router, public.router, study.router, tutor.router, classroom.teacher, classroom.student, classroom.files, admin.router):
+    for r in (auth.router, me.router, content.router, public.router, study.router, tutor.router, classroom.teacher, classroom.student, classroom.files, plan.router, admin.router):
         app.include_router(r)
 
     @app.get("/api/health", tags=["system"])

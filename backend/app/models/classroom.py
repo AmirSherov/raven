@@ -60,6 +60,8 @@ class Assignment(Base):
     body: Mapped[str] = mapped_column(Text, default="")
     links: Mapped[list] = mapped_column(JSON, default=list)  # [{"title": str, "url": str}]
     due_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # In-app practice set: {"qids": [...], "minutes": int | None, "section"/"skill"/"difficulty": filters used}
+    practice: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
@@ -88,4 +90,6 @@ class AssignmentProgress(Base):
     comment: Mapped[str] = mapped_column(Text, default="")  # student's note / answer
     feedback: Mapped[str] = mapped_column(Text, default="")  # teacher's reply
     grade: Mapped[str | None] = mapped_column(String(16))
+    # Auto-graded result of the practice set: {"correct", "count", "total", "rw", "math", "sessionId"}
+    score: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)

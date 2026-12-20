@@ -1,634 +1,325 @@
-import { buildChoices } from '../../src/data/rng';
-import { NAMES, PLACES } from './contexts';
+// Reading and Writing item generators. Content lives in the rw-*.js files; this module turns it into
+// questions. Everything here is deterministic given the seeded rng.
+import { NAMES } from './contexts';
+import { STUDIES_A } from './rw-studies-a';
+import { STUDIES_B } from './rw-studies-b';
+import { LIT } from './rw-lit';
+import { CROSS } from './rw-cross';
+import { WIC } from './rw-wic';
+import { TRANSITIONS } from './rw-transitions';
+import { SYNTH } from './rw-synthesis';
+import { coeQuant } from './rw-quant';
+import { boundaries, fss } from './rw-conventions';
 
-// ---------------------------------------------------------------------------
-// Research scenarios used by passage-based Information & Ideas / Craft items.
-// ---------------------------------------------------------------------------
-const SCENARIOS = [
-  {
-    field: 'entomologist', topic: 'honeybee navigation',
-    question: 'honeybees can navigate accurately when the sun is hidden by clouds',
-    hypothesis: 'honeybees rely on patterns of polarized light, not direct sunlight, to navigate',
-    method: 'fitted foraging bees with tiny radio tags and tracked their return flights on clear and overcast days',
-    finding: 'the bees returned to their hives just as accurately under heavy cloud cover as on clear days',
-    implication: 'honeybees possess a navigation cue that does not depend on seeing the sun directly',
-    overreach: 'honeybees no longer use the sun for navigation at all',
-    support: 'bees whose eyes were covered with filters that block polarized light became disoriented even on clear days',
-    weaken: 'bees flying under thick clouds took much longer routes and frequently failed to find their hives',
-    alt: 'bees may have memorized visual landmarks along familiar routes, which would also explain the results',
-  },
-  {
-    field: 'marine biologist', topic: 'coral bleaching',
-    question: 'some corals recover from bleaching faster than others',
-    hypothesis: 'corals hosting heat-tolerant algae recover from bleaching more quickly',
-    method: 'compared coral colonies hosting different strains of symbiotic algae after a marine heat wave',
-    finding: 'colonies hosting a heat-tolerant algal strain regained their color within months, while others remained pale for over a year',
-    implication: 'the type of algae a coral hosts can influence how quickly it recovers from heat stress',
-    overreach: 'all corals will soon be immune to rising ocean temperatures',
-    support: 'corals experimentally given the heat-tolerant algae recovered faster than genetically identical corals that were not',
-    weaken: 'corals with heat-tolerant algae and corals without them recovered at nearly identical rates in a second heat wave',
-    alt: 'the faster-recovering colonies may simply have been located in deeper, cooler water',
-  },
-  {
-    field: 'urban ecologist', topic: 'birdsong in cities',
-    question: 'city noise changes how songbirds sing',
-    hypothesis: 'songbirds in noisy cities sing at higher pitches so that their songs can be heard over traffic',
-    method: 'recorded the songs of great tits in busy city centers and in quiet forests',
-    finding: 'city birds consistently sang at higher minimum frequencies than forest birds',
-    implication: 'birds may adjust their songs in response to low-frequency urban noise',
-    overreach: 'city birds have lost the ability to sing at low pitches',
-    support: 'the same individual birds raised their pitch on weekdays, when traffic was heavy, and lowered it on quiet weekends',
-    weaken: 'birds in quiet suburban parks sang at the same high pitches as birds in noisy city centers',
-    alt: 'city birds might belong to a genetically distinct population that has always sung at higher pitches',
-  },
-  {
-    field: 'archaeologist', topic: 'ancient trade routes',
-    question: 'a small mountain settlement participated in long-distance trade',
-    hypothesis: 'residents of the settlement traded with distant coastal communities',
-    method: 'analyzed the chemical composition of shell beads excavated at the site',
-    finding: 'the beads were made from shells found only along a coastline hundreds of kilometers away',
-    implication: 'the settlement was connected, directly or indirectly, to distant coastal communities',
-    overreach: 'the settlement was the most important trading center in the region',
-    support: 'pottery made from local mountain clay was discovered at several coastal sites from the same period',
-    weaken: 'chemical tests showed the beads were actually made from shells collected in a nearby mountain lake',
-    alt: 'the beads may have been carried in by a single migrating family rather than through regular trade',
-  },
-  {
-    field: 'plant physiologist', topic: 'drought-resistant wheat',
-    question: 'a newly identified wheat variety tolerates drought better than common varieties',
-    hypothesis: 'the new variety survives drought because its roots grow unusually deep',
-    method: 'grew the new variety and a common variety side by side in fields where irrigation was gradually reduced',
-    finding: 'the new variety produced nearly twice as much grain as the common variety under dry conditions',
-    implication: 'the new variety may be better suited to regions that experience frequent droughts',
-    overreach: 'the new variety will end food shortages in every dry region',
-    support: 'soil scans revealed that the roots of the new variety reached water nearly a meter deeper than those of the common variety',
-    weaken: 'the roots of the new variety were found to be shorter than those of the common variety',
-    alt: 'the new variety may simply use water more efficiently in its leaves, regardless of root depth',
-  },
-  {
-    field: 'psychologist', topic: 'handwriting and memory',
-    question: 'taking notes by hand helps students remember lectures better than typing',
-    hypothesis: 'writing by hand forces students to summarize, which strengthens memory',
-    method: 'asked one group of students to take notes by hand and another to type notes during the same lecture',
-    finding: 'students who wrote by hand answered more conceptual questions correctly one week later',
-    implication: 'the method of note-taking can affect how well students understand material over time',
-    overreach: 'typing notes prevents students from learning anything in lectures',
-    support: 'students who typed but were instructed to summarize rather than transcribe performed as well as the handwriting group',
-    weaken: 'handwritten notes contained more word-for-word transcription than typed notes did',
-    alt: 'the handwriting group may have been less distracted because they did not have laptops in front of them',
-  },
-  {
-    field: 'astronomer', topic: 'exoplanet atmospheres',
-    question: 'a distant exoplanet has an atmosphere containing water vapor',
-    hypothesis: 'the exoplanet has water vapor in its atmosphere',
-    method: 'measured how starlight filtered through the planet\'s atmosphere as it passed in front of its star',
-    finding: 'the filtered starlight showed absorption at wavelengths characteristic of water molecules',
-    implication: 'the planet\'s atmosphere likely contains water vapor',
-    overreach: 'the planet is certainly home to living organisms',
-    support: 'observations made with a second, independent telescope detected the same water absorption pattern',
-    weaken: 'the absorption pattern was later traced to water vapor in Earth\'s own atmosphere',
-    alt: 'starspots on the host star can produce similar patterns and could account for the signal',
-  },
-  {
-    field: 'economist', topic: 'four-day work weeks',
-    question: 'shortening the work week reduces employee productivity',
-    hypothesis: 'a four-day week does not reduce the total output of office teams',
-    method: 'tracked the output of teams at several companies before and after they adopted a four-day week',
-    finding: 'total output stayed roughly the same while reported employee burnout fell sharply',
-    implication: 'some companies can shorten the work week without losing productivity',
-    overreach: 'every company should immediately switch to a four-day week',
-    support: 'teams that returned to a five-day week after the trial produced no more than they had during the trial',
-    weaken: 'output fell by almost a quarter at most companies during the four-day week trial',
-    alt: 'employees may have worked harder temporarily simply because they knew they were being observed',
-  },
-  {
-    field: 'geologist', topic: 'desert varnish',
-    question: 'the dark coating on desert rocks is produced by microbes',
-    hypothesis: 'bacteria concentrate manganese from dust to create desert varnish',
-    method: 'sampled rock coatings and the dust that settles on them',
-    finding: 'manganese levels in the coatings were up to fifty times higher than in the surrounding dust',
-    implication: 'some process concentrates manganese in the coatings, consistent with microbial activity',
-    overreach: 'microbes are responsible for the color of every rock on Earth',
-    support: 'bacteria isolated from the coatings were shown in the laboratory to accumulate manganese from dust',
-    weaken: 'sterilized rocks placed in the desert developed coatings just as quickly as untreated rocks',
-    alt: 'chemical reactions driven by rainwater alone could also concentrate manganese over long periods',
-  },
-  {
-    field: 'linguist', topic: 'whistled languages',
-    question: 'whistled languages preserve the structure of spoken languages',
-    hypothesis: 'whistled speech encodes the vowel sounds of the spoken language it is based on',
-    method: 'recorded fluent whistlers and analyzed the pitch of each whistled syllable',
-    finding: 'each spoken vowel was consistently matched by a distinct whistled pitch range',
-    implication: 'whistlers transfer key features of speech into pitch rather than inventing a new code',
-    overreach: 'whistled languages are more complex than spoken languages',
-    support: 'listeners who knew the spoken language but had never heard whistling could identify many whistled vowels',
-    weaken: 'the same vowel was whistled at completely different pitches by different speakers',
-    alt: 'listeners might rely mostly on context rather than on pitch to understand whistled messages',
-  },
-  {
-    field: 'zoologist', topic: 'elephant communication',
-    question: 'elephants call one another by individual names',
-    hypothesis: 'elephants use distinct calls to address specific members of their herd',
-    method: 'played recorded rumbles back to wild elephants and observed their responses',
-    finding: 'elephants responded more strongly to calls originally directed at them than to calls directed at others',
-    implication: 'elephant calls may contain information identifying the intended recipient',
-    overreach: 'elephants have a vocabulary as large as that of humans',
-    support: 'computer analysis could predict which elephant a rumble was directed at from the sound alone',
-    weaken: 'elephants responded equally strongly to every recorded rumble regardless of whom it addressed',
-    alt: 'elephants may have responded to the familiar voice of the caller rather than to a name',
-  },
-  {
-    field: 'historian', topic: 'nineteenth-century letters',
-    question: 'a collection of letters was written by a single merchant',
-    hypothesis: 'the anonymous letters were written by the merchant whose seal appears on them',
-    method: 'compared the handwriting and paper of the letters with documents known to be the merchant\'s',
-    finding: 'the handwriting matched, and the paper came from the same mill the merchant used',
-    implication: 'the merchant is likely the author of the anonymous letters',
-    overreach: 'the merchant wrote every unsigned letter from that period',
-    support: 'one letter mentions a shipment that appears only in the merchant\'s private account book',
-    weaken: 'records show the merchant had died several years before the letters were written',
-    alt: 'a clerk who copied the merchant\'s correspondence could have produced the matching handwriting',
-  },
-  {
-    field: 'materials scientist', topic: 'self-healing concrete',
-    question: 'adding bacteria to concrete allows cracks to seal on their own',
-    hypothesis: 'bacteria embedded in concrete produce limestone that fills small cracks',
-    method: 'mixed dormant bacteria into concrete samples, cracked them, and then exposed them to water',
-    finding: 'cracks narrower than half a millimeter sealed completely within a month',
-    implication: 'bacteria can help concrete repair small cracks without human intervention',
-    overreach: 'bacterial concrete never needs to be replaced',
-    support: 'identical samples without bacteria showed no crack sealing under the same conditions',
-    weaken: 'samples without bacteria sealed their cracks just as quickly when exposed to water',
-    alt: 'unreacted cement in the samples might have filled the cracks once it came into contact with water',
-  },
-  {
-    field: 'nutrition scientist', topic: 'breakfast and attention',
-    question: 'eating breakfast improves students\' attention in morning classes',
-    hypothesis: 'students who eat breakfast stay focused longer during morning lessons',
-    method: 'measured attention scores of students on days they ate breakfast and days they did not',
-    finding: 'attention scores were higher on breakfast days, especially during the last hour before lunch',
-    implication: 'eating breakfast may help students sustain attention later in the morning',
-    overreach: 'breakfast is the only factor that affects student attention',
-    support: 'students given breakfast at school, regardless of their usual habits, showed the same improvement',
-    weaken: 'attention scores were identical on breakfast and no-breakfast days',
-    alt: 'students who ate breakfast may also have slept longer the night before',
-  },
-  {
-    field: 'climatologist', topic: 'urban heat islands',
-    question: 'green roofs reduce temperatures in dense neighborhoods',
-    hypothesis: 'neighborhoods with more green roofs have lower summer air temperatures',
-    method: 'placed temperature sensors on streets with and without green roofs during a summer',
-    finding: 'streets lined with green-roofed buildings were on average two degrees cooler in the afternoon',
-    implication: 'green roofs may help lower street-level temperatures in summer',
-    overreach: 'green roofs can eliminate the need for air conditioning',
-    support: 'temperatures on a street fell after its buildings installed green roofs, while nearby streets did not change',
-    weaken: 'streets with green roofs were also the ones with the most shade from tall trees',
-    alt: 'the cooler streets may have been closer to a river that cools the surrounding air',
-  },
-  {
-    field: 'musicologist', topic: 'folk melodies',
-    question: 'two distant villages share a common musical tradition',
-    hypothesis: 'melodies from the two villages descend from a shared older song',
-    method: 'transcribed hundreds of melodies from both villages and compared their structures',
-    finding: 'many melodies shared an unusual five-note opening phrase found nowhere else in the region',
-    implication: 'the villages likely share musical roots despite the distance between them',
-    overreach: 'the villages were once a single village',
-    support: 'an old manuscript from a town between the villages contains a song with the same five-note opening',
-    weaken: 'the five-note opening turned out to be common in recordings from dozens of other villages',
-    alt: 'a popular radio program in the twentieth century could have spread the phrase to both villages',
-  },
-];
+export const STUDIES = [...STUDIES_A, ...STUDIES_B];
+const LV = ['e', 'm', 'h'];
+const L = (k) => String.fromCharCode(65 + k);
+export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+export const sent = (clause) => `${cap(clause)}.`;
+export const an = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
 
-const nameOf = (rng, region) => rng.pick(NAMES[region]);
-const placeOf = (rng, region) => rng.pick(PLACES[region]);
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-const article = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
-
-function scenario(rng, i) { return SCENARIOS[i % SCENARIOS.length]; }
-function others(sc, n, rng) { return rng.sample(SCENARIOS.filter((s) => s !== sc), n); }
-
-function passage(sc, name, place) {
-  return `${name}, ${article(sc.field)} ${sc.field}, wanted to know whether ${sc.question}. Working in ${place}, ${name.split(' ')[0]} and colleagues ${sc.method}. They found that ${sc.finding}.`;
+// Shuffle [correct, ...distractors]; return choices, answer index and a letter lookup by original slot.
+export function arrange(rng, correct, distractors) {
+  const items = [correct, ...distractors].map((text, slot) => ({ text, slot }));
+  const order = rng.shuffle(items);
+  const letterOf = (slot) => L(order.findIndex((o) => o.slot === slot));
+  return { choices: order.map((o) => o.text), answer: order.findIndex((o) => o.slot === 0), letterOf };
 }
 
-// --- Central Ideas and Details ---------------------------------------------
-export function central(rng, i, region) {
-  const sc = scenario(rng, i), name = nameOf(rng, region), place = placeOf(rng, region);
-  const [o1] = others(sc, 1, rng);
-  const variant = i % 2;
-  if (variant === 0) {
-    const correct = `${name.split(' ')[0]}'s research suggests that ${sc.implication}.`;
-    const { choices, answer } = buildChoices(rng, correct, [
-      `${name.split(' ')[0]}'s research proves that ${sc.overreach}.`,
-      `${cap(o1.implication)}, according to research conducted in ${place}.`,
-      `${name.split(' ')[0]} was unable to determine whether ${sc.question}.`,
-    ]);
-    return {
-      passage: passage(sc, name, place),
-      prompt: 'Which choice best states the main idea of the text?',
-      choices, answer,
-      explanation: `The text describes a study and its result (${sc.finding}). The main idea is the cautious conclusion drawn from that result: ${sc.implication}. Choices that claim proof of something broader ("${sc.overreach}") go beyond the text, and the claim about ${o1.topic} is off-topic.`,
-    };
+// Hand-authored item: { lvl, passage, prompt, a, d: [3], why, no: [3], html? }.
+export function authored(rng, it) {
+  const { choices, answer, letterOf } = arrange(rng, it.a, it.d);
+  const parts = [`Choice ${letterOf(0)} is the best answer. ${it.why}`];
+  (it.no || []).forEach((reason, k) => { if (reason) parts.push(`Choice ${letterOf(k + 1)} is incorrect because ${reason}`); });
+  const q = { passage: it.passage, prompt: it.prompt, choices, answer, explanation: parts.join(' ') };
+  if (it.html) q.passageHtml = true;
+  if (it.table) q.table = it.table;
+  return q;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Allocation: each skill draws its 40 items per level from hand-authored items of that level first,
+// then from (record, variant) pairs spread so that no pair is used twice within the skill.
+// ---------------------------------------------------------------------------------------------
+function pick(lvl, slot, authoredPool, nVariants) {
+  const own = authoredPool.filter((x) => x.lvl === LV[lvl]);
+  if (slot < own.length) return { item: own[slot] };
+  const counts = LV.map((l) => authoredPool.filter((x) => x.lvl === l).length);
+  let k = slot - own.length; // k-th record item at this level
+  // Interleave levels over the pair list: pair index = sum of record items used by earlier "rows".
+  const need = counts.map((c) => 40 - c);
+  let idx = 0;
+  for (let row = 0; ; row++) {
+    for (let l = 0; l < 3; l++) {
+      if (row < need[l]) {
+        if (l === lvl && row === k) {
+          const total = STUDIES.length * nVariants;
+          if (idx >= total) throw new Error('Not enough study records');
+          return { rec: STUDIES[idx % STUDIES.length], variant: Math.floor(idx / STUDIES.length), recIndex: idx % STUDIES.length };
+        }
+        idx++;
+      }
+    }
+    if (row > 40) throw new Error('allocation overflow');
   }
-  const correct = `They ${sc.method}.`;
-  const { choices, answer } = buildChoices(rng, correct, [
-    `They ${o1.method}.`,
-    `They surveyed other ${sc.field}s about whether ${sc.question}.`,
-    `They reviewed earlier studies showing that ${sc.overreach}.`,
-  ]);
-  return {
-    passage: passage(sc, name, place),
-    prompt: `According to the text, what did ${name.split(' ')[0]} and colleagues do to investigate their question?`,
-    choices, answer,
-    explanation: `The text states directly that the team ${sc.method}. The other choices describe methods or claims that never appear in the passage.`,
-  };
 }
 
-// --- Command of Evidence: Textual -------------------------------------------
-export function coeText(rng, i, region) {
-  const sc = scenario(rng, i), name = nameOf(rng, region);
-  const [o1, o2] = others(sc, 2, rng);
-  const first = name.split(' ')[0];
-  const weakenAsk = i % 3 === 2;
-  const text = `${name}, ${article(sc.field)} ${sc.field} studying ${sc.topic}, hypothesizes that ${sc.hypothesis}.`;
-  const correct = weakenAsk ? cap(sc.weaken) + '.' : cap(sc.support) + '.';
-  const { choices, answer } = buildChoices(rng, correct, [
-    weakenAsk ? cap(sc.support) + '.' : cap(sc.weaken) + '.',
-    cap(o1.support) + '.',
-    cap(o2.finding) + '.',
-  ]);
-  return {
-    passage: text,
-    prompt: weakenAsk
-      ? `Which finding, if true, would most directly weaken ${first}'s hypothesis?`
-      : `Which finding, if true, would most directly support ${first}'s hypothesis?`,
-    choices, answer,
-    explanation: weakenAsk
-      ? `The hypothesis is that ${sc.hypothesis}. The correct finding directly contradicts the mechanism the hypothesis proposes. The other findings either support the hypothesis or concern unrelated topics (${o1.topic}, ${o2.topic}).`
-      : `The hypothesis is that ${sc.hypothesis}. The correct finding tests that specific mechanism and comes out in its favor. One choice would weaken the hypothesis, and two concern unrelated studies (${o1.topic}, ${o2.topic}).`,
-  };
+function person(rng, region) {
+  const full = rng.pick(NAMES[region]);
+  return { full, last: full.split(' ').slice(-1)[0] };
 }
 
-// --- Inferences --------------------------------------------------------------
-export function inference(rng, i, region) {
-  const sc = scenario(rng, i), name = nameOf(rng, region), place = placeOf(rng, region);
-  const [o1] = others(sc, 1, rng);
-  const correct = `${sc.implication}.`;
-  const { choices, answer } = buildChoices(rng, correct, [
-    `${sc.overreach}.`,
-    `${o1.implication}.`,
-    `the original question about ${sc.topic} cannot be studied in ${place}.`,
-  ]);
-  return {
-    passage: `${passage(sc, name, place)} Taken together, these results suggest that ______`,
-    prompt: 'Which choice most logically completes the text?',
-    choices, answer,
-    explanation: `The result (${sc.finding}) logically supports only a measured conclusion: ${sc.implication}. Claiming that ${sc.overreach} overstates the evidence, and the other choices do not follow from the study described.`,
-  };
-}
-
-// --- Text Structure and Purpose ---------------------------------------------
-const FUNCTIONS = {
-  question: 'It introduces the question that the researchers set out to answer.',
-  method: 'It describes the approach the researchers used to address the question introduced earlier.',
-  finding: 'It presents a result that bears on the question introduced earlier.',
-  alt: 'It offers a possible alternative explanation for the result described earlier.',
+const DIST_NOTES = {
+  over: 'it overstates the result; the study supports only a limited conclusion, not this sweeping claim.',
+  rev: 'it contradicts the finding reported in the text.',
+  nar: 'although the text mentions this detail, it is only a supporting detail rather than the main idea.',
+  irr: 'the text never discusses this; it is on the same general topic but is not the point of the text.',
+  fx: 'it misstates what the study found.',
 };
-export function structure(rng, i, region) {
-  const sc = scenario(rng, i), name = nameOf(rng, region), place = placeOf(rng, region);
-  const first = name.split(' ')[0];
-  const parts = {
-    question: `${name}, ${article(sc.field)} ${sc.field}, wanted to know whether ${sc.question}.`,
-    method: `Working in ${place}, ${first} and colleagues ${sc.method}.`,
-    finding: `They found that ${sc.finding}.`,
-    alt: `However, as ${first} acknowledges, ${sc.alt}.`,
-  };
-  const keys = ['question', 'method', 'finding', 'alt'];
-  const target = keys[i % 4];
-  const text = keys.map((k) => (k === target ? `<u>${parts[k]}</u>` : parts[k])).join(' ');
-  if (i % 5 === 4) {
-    const correct = 'It presents a research question, describes a study addressing it, reports a result, and then notes a limitation of that result.';
-    const { choices, answer } = buildChoices(rng, correct, [
-      'It describes a common belief, then presents evidence that completely disproves that belief.',
-      'It compares two competing studies and argues that the second is more reliable.',
-      'It explains a scientific method in detail and then recommends that other researchers adopt it.',
-    ]);
-    return {
-      passage: text.replace(/<\/?u>/g, ''), prompt: 'Which choice best describes the overall structure of the text?', choices, answer,
-      explanation: 'The text moves from a question, to a method, to a finding, and finally to a caveat introduced by "However." Only the correct choice tracks all four moves without adding claims (like "completely disproves") that the text never makes.',
-    };
+
+// --- Central Ideas and Details -------------------------------------------------------------
+function central(rng, i, region, lvl) {
+  const p = pick(lvl, Math.floor(i / 3), LIT.central, 2);
+  if (p.item) return authored(rng, p.item);
+  const r = p.rec, who = person(rng, region);
+  if (p.variant === 0) {
+    const passage = `${r.bg} To investigate, ${who.full}, ${an(r.who)} ${r.who}, and colleagues ${r.m}. They found that ${r.f}. According to the researchers, this result suggests that ${r.i}.`;
+    const keys = [['rev', 'nar', 'irr'], ['over', 'rev', 'nar'], ['over', 'nar', 'fx']][lvl];
+    const text = (k) => sent(k === 'fx' ? r.fx[0] : r[k]);
+    const { choices, answer, letterOf } = arrange(rng, sent(r.main), keys.map(text));
+    const expl = [`Choice ${letterOf(0)} is the best answer. The text describes a question about ${r.t}, reports that ${r.f}, and draws the cautious conclusion that ${r.i}. Choice ${letterOf(0)} captures that overall point.`];
+    keys.forEach((k, n) => expl.push(`Choice ${letterOf(n + 1)} is incorrect because ${DIST_NOTES[k]}`));
+    return { passage, prompt: 'Which choice best states the main idea of the text?', choices, answer, explanation: expl.join(' ') };
   }
-  const correct = FUNCTIONS[target];
-  const { choices, answer } = buildChoices(rng, correct, keys.filter((k) => k !== target).map((k) => FUNCTIONS[k]));
+  const passage = `${r.bg} ${who.full}, ${an(r.who)} ${r.who}, hypothesized that ${r.hyp}. To test this idea, ${who.last} and colleagues ${r.m}. They found that ${r.f}.`;
+  const prompt = lvl === 2 ? `Based on the text, which statement accurately describes a result of ${who.last} and colleagues' study?` : `According to the text, what did ${who.last} and colleagues find?`;
+  const { choices, answer, letterOf } = arrange(rng, sent(r.fp), r.fx.map(sent));
+  const expl = `Choice ${letterOf(0)} is the best answer. The text states that ${r.f}; choice ${letterOf(0)} restates this result. Choices ${letterOf(1)}, ${letterOf(2)}, and ${letterOf(3)} are incorrect because each misstates the result: the text does not say that ${r.fx[0]}, that ${r.fx[1]}, or that ${r.fx[2]}.`;
+  return { passage, prompt, choices, answer, explanation: expl };
+}
+
+// --- Command of Evidence: Textual ----------------------------------------------------------
+function coeText(rng, i, region, lvl) {
+  const p = pick(lvl, Math.floor(i / 3), LIT['coe-text'], 2);
+  if (p.item) return authored(rng, p.item);
+  const r = p.rec, who = person(rng, region);
+  const weaken = p.variant === 1;
+  const passage = weaken
+    ? `${r.bg} According to ${who.full}, ${an(r.who)} ${r.who}, ${r.hyp}. To test this claim, ${who.last} and colleagues ${r.m}, and they found that ${r.f}.`
+    : `${r.bg} ${who.full}, ${an(r.who)} ${r.who}, hypothesizes that ${r.hyp}.`;
+  const prompt = weaken
+    ? `Which finding, if true, would most directly weaken ${who.last}'s claim?`
+    : `Which finding, if true, would most directly support ${who.last}'s hypothesis?`;
+  const correct = weaken ? r.wk : r.sup;
+  const others = weaken ? [r.sup, r.irr, r.part] : [r.wk, r.irr, r.part];
+  const { choices, answer, letterOf } = arrange(rng, sent(correct), others.map(sent));
+  const claim = weaken ? 'claim' : 'hypothesis';
+  const expl = [
+    `Choice ${letterOf(0)} is the best answer. ${who.last}'s ${claim} is that ${r.hyp}. If ${correct}, that would ${weaken ? 'be difficult to reconcile with' : 'be exactly what the'} ${weaken ? `the ${claim}` : `${claim} predicts`}${weaken ? ', so it weakens it' : ', because it tests the proposed explanation directly'}.`,
+    `Choice ${letterOf(1)} is incorrect because it would ${weaken ? 'support' : 'weaken'} the ${claim} rather than ${weaken ? 'weaken' : 'support'} it.`,
+    `Choice ${letterOf(2)} is incorrect because it concerns a different aspect of ${r.t} and has no bearing on the ${claim}.`,
+    `Choice ${letterOf(3)} is incorrect because, while it relates to the topic, it does not address the specific explanation that ${r.hyp}.`,
+  ];
+  return { passage, prompt, choices, answer, explanation: expl.join(' ') };
+}
+
+// --- Inferences ----------------------------------------------------------------------------
+function inference(rng, i, region, lvl) {
+  const p = pick(lvl, Math.floor(i / 3), LIT.inference, 2);
+  if (p.item) return authored(rng, p.item);
+  const r = p.rec, who = person(rng, region);
+  const prompt = 'Which choice most logically completes the text?';
+  if (p.variant === 0) {
+    if (lvl === 2) {
+      const passage = `${r.bg} ${who.full}, ${an(r.who)} ${r.who}, has proposed that ${r.hyp}. If ${who.last}'s explanation is correct, it would be reasonable to expect that ______`;
+      const { choices, answer, letterOf } = arrange(rng, `${r.sup}.`, [r.wk, r.irr, r.part].map((x) => `${x}.`));
+      return {
+        passage, prompt, choices, answer,
+        explanation: `Choice ${letterOf(0)} is the best answer. If ${r.hyp}, then the outcome described in choice ${letterOf(0)} follows directly from that explanation. Choice ${letterOf(1)} is incorrect because it describes the opposite of what the explanation predicts. Choice ${letterOf(2)} is incorrect because it is unrelated to the proposed explanation. Choice ${letterOf(3)} is incorrect because it could be true whether or not the explanation is correct, so it is not something the explanation leads us to expect.`,
+      };
+    }
+    const passage = `${r.bg} ${who.full}, ${an(r.who)} ${r.who}, and colleagues ${r.m}. They found that ${r.f}. This finding suggests that ______`;
+    const keys = lvl === 0 ? ['rev', 'irr', 'over'] : ['over', 'rev', 'irr'];
+    const { choices, answer, letterOf } = arrange(rng, `${r.i}.`, keys.map((k) => `${r[k]}.`));
+    const expl = [`Choice ${letterOf(0)} is the best answer. The finding that ${r.f} reasonably supports the limited conclusion that ${r.i}.`];
+    keys.forEach((k, n) => expl.push(`Choice ${letterOf(n + 1)} is incorrect because ${{ over: 'it goes far beyond what a single finding can establish.', rev: 'it contradicts the finding described in the text.', irr: 'nothing in the text addresses this point, so it does not follow from the finding.' }[k]}`));
+    return { passage, prompt, choices, answer, explanation: expl.join(' ') };
+  }
+  const passage = `${r.bg} ${who.full}, ${an(r.who)} ${r.who}, and colleagues ${r.m} and found that ${r.f}. ${r.ls}, so ______`;
+  const keys = [['rev', 'irr', 'over'], ['i', 'rev', 'irr'], ['i', 'over', 'part']][lvl];
+  const { choices, answer, letterOf } = arrange(rng, `${r.l}.`, keys.map((k) => `${r[k]}.`));
+  const why = {
+    i: 'it simply repeats the conclusion the study seems to support, ignoring the "However" sentence, which raises a problem for that conclusion.',
+    rev: 'it contradicts the study\'s result.',
+    irr: 'it has nothing to do with the limitation the text describes.',
+    over: 'it makes a sweeping claim that the text does not support, and it ignores the limitation.',
+    part: 'it introduces a different situation that the limitation does not address.',
+  };
+  const expl = [`Choice ${letterOf(0)} is the best answer. The text first reports that ${r.f}, but then notes a complication: ${r.ls.replace(/^However, /, '')}. That complication logically means that ${r.l}.`];
+  keys.forEach((k, n) => expl.push(`Choice ${letterOf(n + 1)} is incorrect because ${why[k]}`));
+  return { passage, prompt, choices, answer, explanation: expl.join(' ') };
+}
+
+// --- Text Structure and Purpose ------------------------------------------------------------
+const FN = {
+  hyp: 'It presents an explanation that the study described later in the text is designed to test.',
+  m: 'It describes how the researchers investigated the explanation presented earlier in the text.',
+  f: 'It reports a result that is consistent with the explanation presented earlier in the text.',
+  i: 'It states the conclusion that the researchers draw from the result described in the previous sentence.',
+  ls: 'It introduces a consideration that complicates the conclusion presented in the previous sentence.',
+};
+const FN_FALSE = [
+  'It presents evidence that disproves the explanation offered earlier in the text.',
+  'It describes a practical application of the research discussed in the text.',
+  'It offers a personal anecdote that illustrates the puzzle described at the beginning of the text.',
+  'It summarizes a criticism that other researchers have made of the study\'s method.',
+];
+const NEAR = { hyp: 'i', m: 'f', f: 'i', i: 'f', ls: 'FALSE0' };
+
+function structure(rng, i, region, lvl) {
+  const p = pick(lvl, Math.floor(i / 3), LIT.structure, 2);
+  if (p.item) return authored(rng, p.item);
+  const r = p.rec, who = person(rng, region);
+  const S = {
+    bg: r.bg,
+    hyp: `${who.full}, ${an(r.who)} ${r.who}, hypothesized that ${r.hyp}.`,
+    m: `To test this idea, ${who.last} and colleagues ${r.m}.`,
+    f: `They found that ${r.f}.`,
+    m2: `To investigate, ${who.full}, ${an(r.who)} ${r.who}, and colleagues ${r.m}.`,
+    i: `According to ${who.last}, this result suggests that ${r.i}.`,
+    ls: `${r.ls}.`,
+  };
+  const formB = (p.recIndex + p.variant) % 2 === 1;
+  const order = formB ? ['bg', 'm2', 'f', 'i', 'ls'] : ['bg', 'hyp', 'm', 'f'];
+  if (p.variant === 0) {
+    const passage = order.map((k) => S[k]).join(' ');
+    const A = `It introduces a question about ${r.t}, presents a researcher's proposed answer to it, and then describes a study whose results support that answer.`;
+    const B = `It introduces a question about ${r.t}, describes a study and the conclusion drawn from it, and then points out a reason to be cautious about that conclusion.`;
+    const pool = [
+      `It presents a widely accepted explanation of ${r.t} and then describes a study that disproves it.`,
+      `It compares two competing studies of ${r.t} and argues that the more recent one is more convincing.`,
+      `It describes a study of ${r.t} and then explains how its findings have been put to practical use.`,
+      `It introduces a hypothesis about ${r.t}, reports evidence against it, and proposes an alternative hypothesis.`,
+    ];
+    const correct = formB ? B : A;
+    const near = formB
+      ? `It introduces a question about ${r.t}, describes a study and the conclusion drawn from it, and then presents further research that confirms that conclusion.`
+      : B;
+    const ds = lvl === 2 ? [near, ...rng.sample(pool, 2)] : rng.sample(pool, 3);
+    const { choices, answer, letterOf } = arrange(rng, correct, ds);
+    const expl = formB
+      ? `Choice ${letterOf(0)} is the best answer. The text opens with a question about ${r.t}, describes what ${who.last} and colleagues did and found, states their conclusion that ${r.i}, and ends with a "However" sentence noting that ${r.ls.replace(/^However, /, '')}—a reason for caution. The other choices describe moves the text does not make: it does not disprove an accepted explanation, compare two studies, describe an application, or propose an alternative hypothesis${lvl === 2 ? ', and the final sentence complicates rather than confirms the conclusion' : ''}.`
+      : `Choice ${letterOf(0)} is the best answer. The text opens with a question about ${r.t}, presents ${who.last}'s hypothesis that ${r.hyp}, and then describes a study whose result (${r.f}) is consistent with that hypothesis. The other choices describe moves the text does not make${lvl === 2 ? '; in particular, the text never raises a reason for caution about the conclusion' : ''}: it does not disprove an accepted explanation, compare competing studies, describe an application, or report evidence against the hypothesis.`;
+    return { passage, prompt: 'Which choice best describes the overall structure of the text?', choices, answer, explanation: expl };
+  }
+  const targets = formB ? ['m2', 'i', 'ls'] : ['hyp', 'm', 'f'];
+  const target = targets[(p.recIndex + lvl) % 3];
+  const key = target === 'm2' ? 'm' : target;
+  const passage = order.map((k) => (k === target ? `<u>${S[k]}</u>` : S[k])).join(' ');
+  const otherFns = Object.keys(FN).filter((k) => k !== key && !(formB ? ['hyp'] : ['i', 'ls']).includes(k)).map((k) => FN[k]);
+  let ds;
+  if (lvl === 2) {
+    const nearKey = NEAR[key];
+    const nearText = nearKey === 'FALSE0' ? FN_FALSE[0] : FN[nearKey];
+    ds = [nearText, ...rng.sample([...otherFns, ...FN_FALSE].filter((x) => x !== nearText), 2)];
+  } else {
+    ds = rng.sample([...otherFns.slice(0, 1), ...FN_FALSE], 3);
+  }
+  const fnCorrect = key === 'm' && formB ? 'It describes how the researchers investigated the question raised at the beginning of the text.' : FN[key];
+  const ds2 = ds.map((d) => (d === fnCorrect ? FN_FALSE[3] : d));
+  const { choices, answer, letterOf } = arrange(rng, fnCorrect, ds2);
+  const role = {
+    hyp: `it states ${who.last}'s hypothesis, which the following sentences describe testing`,
+    m: 'it explains what the researchers did to investigate the question',
+    f: `it reports the result of the study, which fits the hypothesis that ${r.hyp}`,
+    i: `it gives the researchers' interpretation of the result: that ${r.i}`,
+    ls: `it raises a problem for the conclusion: ${r.ls.replace(/^However, /, '')}`,
+  }[key];
   return {
-    passage: text, passageHtml: true,
+    passage, passageHtml: true,
     prompt: 'Which choice best describes the function of the underlined sentence in the text as a whole?',
     choices, answer,
-    explanation: `Read the underlined sentence in relation to its neighbors. Here it ${correct.slice(3, -1).toLowerCase()}. The other choices describe the roles of different sentences in the passage.`,
+    explanation: `Choice ${letterOf(0)} is the best answer because ${role}. The other choices misdescribe the sentence's role${lvl === 2 ? `; for example, choice ${letterOf(1)} describes a different sentence's function or overstates what the sentence does` : ''}.`,
   };
 }
 
-// --- Cross-Text Connections --------------------------------------------------
-export function cross(rng, i, region) {
-  const sc = scenario(rng, i);
-  const [n1, n2] = rng.sample(NAMES[region], 2);
-  const place = placeOf(rng, region);
-  const t1 = `Text 1\n${n1} studied ${sc.topic} in ${place}. After the team ${sc.method}, they reported that ${sc.finding}. ${n1.split(' ')[0]} concludes that ${sc.hypothesis}.`;
-  const agree = i % 4 === 3;
-  const t2 = agree
-    ? `Text 2\n${n2} has reviewed similar research on ${sc.topic}. In ${n2.split(' ')[0]}'s own follow-up work, ${sc.support}, a result that ${n2.split(' ')[0]} considers strong evidence for the explanation favored by most researchers.`
-    : `Text 2\n${n2} has reviewed similar research on ${sc.topic}. ${n2.split(' ')[0]} cautions that ${sc.alt}. Until that possibility is ruled out, ${n2.split(' ')[0]} argues, conclusions about the cause should remain tentative.`;
-  const correct = agree
-    ? `${n2.split(' ')[0]} would likely regard the conclusion as well supported, since the follow-up evidence points the same way.`
-    : `${n2.split(' ')[0]} would likely argue that the finding could have another explanation that ${n1.split(' ')[0]} has not ruled out.`;
-  const { choices, answer } = buildChoices(rng, correct, [
-    agree
-      ? `${n2.split(' ')[0]} would likely argue that the finding could have another explanation that ${n1.split(' ')[0]} has not ruled out.`
-      : `${n2.split(' ')[0]} would likely regard the conclusion as well supported, since the follow-up evidence points the same way.`,
-    `${n2.split(' ')[0]} would likely claim that the data in Text 1 were recorded incorrectly.`,
-    `${n2.split(' ')[0]} would likely insist that ${sc.topic} is not worth studying.`,
-  ]);
-  return {
-    passage: `${t1}\n\n${t2}`,
-    prompt: `Based on the texts, how would ${n2} (Text 2) most likely respond to ${n1.split(' ')[0]}'s conclusion in Text 1?`,
-    choices, answer,
-    explanation: agree
-      ? `Text 2 reports independent evidence (${sc.support}) consistent with Text 1's conclusion, so ${n2.split(' ')[0]} would likely agree. Nothing in Text 2 questions the accuracy of Text 1's data.`
-      : `Text 2 raises an alternative explanation (${sc.alt}) and urges caution. That is a qualification, not an accusation that the data are wrong or that the topic is unimportant.`,
-  };
-}
-
-// --- Command of Evidence: Quantitative --------------------------------------
-const QUANT_SETS = [
-  { what: 'average daily visitors', unit: 'visitors', items: { US: ['Science Museum', 'Art Gallery', 'History Center', 'Aquarium'], Asia: ['Silk Road Museum', 'Modern Art Gallery', 'History Hall', 'Ocean Park'] } },
-  { what: 'crop yield (tons per hectare)', unit: 'tons per hectare', items: { US: ['corn', 'soybeans', 'wheat', 'oats'], Asia: ['rice', 'cotton', 'wheat', 'barley'] } },
-  { what: 'number of students joining each club', unit: 'students', items: { US: ['robotics', 'debate', 'chess', 'drama'], Asia: ['robotics', 'debate', 'chess', 'calligraphy'] } },
-  { what: 'number of nests observed', unit: 'nests', items: { US: ['site A', 'site B', 'site C', 'site D'], Asia: ['site A', 'site B', 'site C', 'site D'] } },
-];
-export function coeQuant(rng, i, region) {
-  const set = QUANT_SETS[i % QUANT_SETS.length];
-  const items = set.items[region];
-  const y1 = 2018 + rng.int(0, 3), y2 = y1 + rng.int(2, 4);
-  const base = rng.int(20, 60);
-  const rows = items.map(() => [base + rng.int(0, 40), base + rng.int(0, 40)]);
-  // make one item clearly the largest increase
-  const star = rng.int(0, 3);
-  rows[star][1] = rows[star][0] + rng.int(25, 40);
-  rows.forEach((r, k) => { if (k !== star && r[1] - r[0] > 15) r[1] = r[0] + rng.int(-5, 10); });
-  const name = nameOf(rng, region);
-  const table = { headers: ['Category', String(y1), String(y2)], rows: items.map((it, k) => [it, rows[k][0], rows[k][1]]) };
-  const correct = `${cap(items[star])} increased from ${rows[star][0]} in ${y1} to ${rows[star][1]} in ${y2}, the largest increase of any category.`;
-  const other = (star + 1) % 4, other2 = (star + 2) % 4;
-  const { choices, answer } = buildChoices(rng, correct, [
-    `${cap(items[other])} had ${rows[other][0]} in ${y1} and ${rows[other][1]} in ${y2}.`,
-    `In ${y1}, ${items[other2]} had ${rows[other2][0]}, compared with ${rows[star][0]} for ${items[star]}.`,
-    `Every category increased by the same amount between ${y1} and ${y2}.`,
-  ]);
-  return {
-    passage: `${name} examined the ${set.what} for four categories in ${y1} and ${y2}. ${name.split(' ')[0]} claims that ${items[star]} showed the greatest growth over this period.`,
-    table,
-    prompt: `Which choice most effectively uses data from the table to support ${name.split(' ')[0]}'s claim?`,
-    choices, answer,
-    explanation: `The claim is about growth, so the evidence must compare change over time. ${cap(items[star])} rose by ${rows[star][1] - rows[star][0]} ${set.unit}, more than any other category. The other choices either describe a different category or only one year, and the "same amount" choice is false according to the table.`,
-  };
-}
-
-// --- Words in Context ---------------------------------------------------------
-const WIC = [
-  ['tentative', 'Because the sample size was small, {N} described the conclusions as ______ and called for further study.', ['definitive', 'irrelevant', 'celebrated'], 'not certain or fixed'],
-  ['corroborate', 'Data from a second laboratory helped ______ {N}\'s claim, confirming the original results.', ['undermine', 'conceal', 'simplify'], 'confirm or support'],
-  ['ambivalent', 'Critics were ______ about the novel, praising its language while finding its plot confusing.', ['enthusiastic', 'indifferent', 'hostile'], 'having mixed feelings'],
-  ['meticulous', '{N} was so ______ in recording observations that even tiny changes in temperature were noted.', ['careless', 'hasty', 'reluctant'], 'extremely careful and precise'],
-  ['mitigate', 'Planting trees along the highway helped ______ the noise that reached nearby homes.', ['amplify', 'celebrate', 'measure'], 'make less severe'],
-  ['ubiquitous', 'Once rare, smartphones have become ______, found in nearly every household in the city.', ['obsolete', 'expensive', 'fragile'], 'found everywhere'],
-  ['resilient', 'The coastal grass proved remarkably ______, regrowing within weeks of the storm.', ['fragile', 'dormant', 'invasive'], 'able to recover quickly'],
-  ['scrutinize', 'Before publishing, editors ______ every figure in {N}\'s report to catch possible errors.', ['ignore', 'decorate', 'abbreviate'], 'examine closely'],
-  ['novel', '{N} proposed a ______ approach that no previous researcher had considered.', ['familiar', 'outdated', 'cautious'], 'new and original'],
-  ['undermine', 'Unexpected results from the field tests threatened to ______ the theory that {N} had defended for years.', ['strengthen', 'publish', 'explain'], 'weaken'],
-  ['pragmatic', 'Rather than pursuing an ideal design, the engineers took a ______ approach that could be built quickly and cheaply.', ['theoretical', 'reckless', 'ornamental'], 'practical'],
-  ['scarce', 'During the drought, fresh water became so ______ that villages rationed it carefully.', ['abundant', 'polluted', 'expensive'], 'in short supply'],
-  ['candid', 'In the interview, {N} was unusually ______, openly admitting the mistakes made early in the project.', ['evasive', 'formal', 'boastful'], 'honest and direct'],
-  ['diminish', 'As the river was diverted for farming, the size of the lake began to ______.', ['expand', 'stabilize', 'flourish'], 'become smaller'],
-  ['comprehensive', 'The survey was ______, covering every school district in the region.', ['partial', 'biased', 'brief'], 'complete; including everything'],
-  ['innate', 'Some researchers argue that the ability to recognize faces is ______ rather than learned.', ['acquired', 'temporary', 'artificial'], 'present from birth'],
-  ['convey', 'The painter used dark blues and grays to ______ a feeling of loneliness.', ['conceal', 'replace', 'measure'], 'communicate'],
-  ['arbitrary', 'Because the boundaries were drawn without regard to geography, historians describe them as ______.', ['logical', 'ancient', 'permanent'], 'based on random choice rather than reason'],
-  ['substantiate', 'Without more evidence, {N} could not ______ the claim that the manuscript was centuries old.', ['dismiss', 'invent', 'translate'], 'provide evidence for'],
-  ['prolific', '{N} was a ______ writer, publishing more than forty books over a long career.', ['reluctant', 'forgotten', 'careless'], 'producing a great deal'],
-  ['nuanced', 'The essay offers a ______ view of the debate, acknowledging strengths and weaknesses on both sides.', ['simplistic', 'hostile', 'brief'], 'showing subtle distinctions'],
-  ['obscure', 'The poem refers to an ______ legend that few modern readers would recognize.', ['famous', 'recent', 'humorous'], 'not well known'],
-  ['viable', 'After successful trials, solar-powered irrigation became a ______ option for small farms.', ['useless', 'forbidden', 'temporary'], 'capable of working successfully'],
-  ['anomalous', 'One ______ reading, far higher than all the others, led {N} to recheck the equipment.', ['typical', 'accurate', 'predicted'], 'deviating from what is normal'],
-  ['emulate', 'Young architects often try to ______ the style of the designers they admire most.', ['criticize', 'ignore', 'restore'], 'imitate'],
-  ['reconcile', '{N} struggled to ______ the new observations with the long-accepted model.', ['separate', 'publish', 'exaggerate'], 'make consistent'],
-  ['facilitate', 'The new bridge will ______ trade between the two towns by cutting travel time in half.', ['prevent', 'complicate', 'tax'], 'make easier'],
-  ['ephemeral', 'The desert flowers are ______, blooming for only a few days after rare rains.', ['permanent', 'poisonous', 'enormous'], 'lasting a very short time'],
-  ['advocate', '{N} has long been an ______ for public libraries, campaigning for their funding.', ['opponent', 'observer', 'architect'], 'a public supporter'],
-  ['dubious', 'Historians regard the story as ______, since no records from the period mention it.', ['certain', 'famous', 'recent'], 'doubtful'],
-];
-export function wic(rng, i, region) {
-  const [word, frame, distractors, meaning] = WIC[i % WIC.length];
-  const name = nameOf(rng, region);
-  const { choices, answer } = buildChoices(rng, word, distractors);
-  return {
-    passage: frame.replace(/\{N\}/g, name),
-    prompt: 'Which choice completes the text with the most logical and precise word or phrase?',
-    choices, answer,
-    explanation: `"${cap(word)}" means ${meaning}, which fits the context clues in the sentence. The other choices either contradict those clues or do not make sense in context.`,
-  };
-}
-
-// --- Transitions ---------------------------------------------------------------
-const TRANS = {
-  contrast: { words: ['However,', 'Nevertheless,', 'By contrast,', 'Still,'], label: 'contrast' },
-  addition: { words: ['Moreover,', 'Furthermore,', 'Additionally,', 'In addition,'], label: 'addition' },
-  cause: { words: ['Therefore,', 'As a result,', 'Consequently,', 'Thus,'], label: 'cause and effect' },
-  example: { words: ['For example,', 'For instance,', 'Specifically,', 'To illustrate,'], label: 'example' },
+// --- Cross-Text Connections ----------------------------------------------------------------
+const REL = {
+  challenge: 'Text 2 presents evidence that calls into question the explanation offered in Text 1.',
+  qualify: 'Text 2 accepts the main finding described in Text 1 but argues that it holds only under certain conditions.',
+  alternative: 'Text 2 offers a different explanation for the phenomenon that Text 1 discusses.',
+  extend: 'Text 2 describes research that builds on the idea in Text 1 by applying it to a new situation.',
+  support: 'Text 2 provides additional evidence for the conclusion reached in Text 1.',
 };
-const TRANS_PAIRS = [
-  ['contrast', 'Early critics dismissed {N}\'s first novel as too experimental.', 'it is now taught in literature courses around the world.'],
-  ['contrast', 'Most desert plants store water in thick leaves.', 'the plant {N} studied stores water almost entirely in its roots.'],
-  ['contrast', 'The bridge was designed to last a century.', 'serious cracks appeared after only twenty years.'],
-  ['contrast', 'Many expected the new subway line to reduce traffic.', 'traffic on nearby roads actually increased in its first year.'],
-  ['contrast', 'Wolves are often portrayed as solitary hunters.', 'most wolves live and hunt in tightly organized packs.'],
-  ['addition', '{N}\'s solar lamps are cheaper than kerosene lamps.', 'they produce no harmful smoke.'],
-  ['addition', 'The museum\'s new wing doubles its exhibition space.', 'it includes classrooms for visiting school groups.'],
-  ['addition', 'Bamboo grows quickly, making it a renewable building material.', 'it is stronger by weight than many types of steel.'],
-  ['addition', 'The festival attracts thousands of tourists each year.', 'it provides income for local artisans.'],
-  ['addition', 'Regular exercise improves heart health.', 'it has been linked to better sleep.'],
-  ['cause', 'The river flooded the valley every spring.', 'early settlers built their homes on the surrounding hills.'],
-  ['cause', '{N} found that the samples had been contaminated.', 'the entire experiment had to be repeated.'],
-  ['cause', 'Demand for electric cars rose sharply.', 'several manufacturers expanded their battery factories.'],
-  ['cause', 'The library extended its evening hours.', 'student visits after 6 p.m. tripled.'],
-  ['cause', 'The region received almost no rain that summer.', 'farmers harvested far less wheat than usual.'],
-  ['example', 'Many animals use tools to obtain food.', 'some crows bend twigs into hooks to pull insects from tree bark.'],
-  ['example', '{N}\'s paintings often draw on traditional crafts.', 'one series reproduces the patterns of old embroidered textiles.'],
-  ['example', 'Ancient builders achieved remarkable precision.', 'the stones of some temple walls fit so tightly that a blade cannot slip between them.'],
-  ['example', 'Some plants defend themselves chemically.', 'tomato plants release compounds that make their leaves taste bitter to insects.'],
-  ['example', 'Cities are finding new uses for old infrastructure.', 'an abandoned rail line in one city has become a popular elevated park.'],
+const REL_CONFLICT = { challenge: ['alternative', 'qualify'], alternative: ['challenge'], qualify: ['challenge'], extend: ['support'], support: ['extend'] };
+const REL_GENERIC = [
+  'Text 2 summarizes the historical background of the debate described in Text 1.',
+  'Text 2 restates the argument of Text 1 without adding new evidence.',
+  'Text 2 dismisses the topic of Text 1 as unworthy of further study.',
 ];
-export function transitions(rng, i, region) {
-  const [rel, s1, s2] = TRANS_PAIRS[i % TRANS_PAIRS.length];
-  const name = nameOf(rng, region);
-  const correct = rng.pick(TRANS[rel].words);
-  const otherRels = Object.keys(TRANS).filter((r) => r !== rel);
-  const distract = otherRels.map((r) => rng.pick(TRANS[r].words));
-  const { choices, answer } = buildChoices(rng, correct, distract);
+function cross(rng, i, region, lvl) {
+  const k = Math.floor(i / 3) * 3 + lvl; // 0..119
+  const rec = CROSS[k % CROSS.length];
+  const q = Math.floor(k / CROSS.length) % 3;
+  const passage = `Text 1\n${rec.t1}\n\nText 2\n${rec.t2}`;
+  if (q < 2) {
+    const it = q === 0 ? rec.q1 : rec.q2;
+    return authored(rng, { passage, prompt: it.p, a: it.a, d: it.d, why: it.why, no: it.no });
+  }
+  const bad = [...Object.keys(REL).filter((x) => x !== rec.rel && !REL_CONFLICT[rec.rel].includes(x)).map((x) => REL[x]), ...REL_GENERIC];
+  const ds = rng.sample(bad, 3);
+  const { choices, answer, letterOf } = arrange(rng, REL[rec.rel], ds);
   return {
-    passage: `${s1.replace(/\{N\}/g, name)} ______ ${s2.replace(/\{N\}/g, name)}`,
+    passage, prompt: 'Which choice best describes how Text 2 relates to Text 1?', choices, answer,
+    explanation: `Choice ${letterOf(0)} is the best answer. ${rec.s1} ${rec.s2} The other choices misdescribe the relationship between the texts.`,
+  };
+}
+
+// --- Words in Context / Transitions --------------------------------------------------------
+function bySlot(pool, i, lvl) {
+  const own = pool.filter((x) => x.lvl === LV[lvl]);
+  const it = own[Math.floor(i / 3) % own.length];
+  if (!it) throw new Error('empty pool');
+  return it;
+}
+function wic(rng, i, region, lvl) {
+  const it = bySlot(WIC, i, lvl);
+  const gloss = (w) => (w[1] ? `"${w[0]}" (${w[1]})` : `"${w[0]}"`);
+  const { choices, answer, letterOf } = arrange(rng, it.a[0], it.d.map((d) => d[0]));
+  const expl = `Choice ${letterOf(0)} is the best answer. ${it.why} ${it.d.map((d, n) => `Choice ${letterOf(n + 1)}, ${gloss(d)}, ${d[2] || 'does not fit the context'}.`).join(' ')}`;
+  return {
+    passage: it.text,
+    prompt: it.text.includes('______') ? 'Which choice completes the text with the most logical and precise word or phrase?' : it.prompt,
+    choices, answer, explanation: expl,
+  };
+}
+function transitions(rng, i, region, lvl) {
+  const it = bySlot(TRANSITIONS, i, lvl);
+  const { choices, answer, letterOf } = arrange(rng, it.a, it.d);
+  return {
+    passage: it.text,
     prompt: 'Which choice completes the text with the most logical transition?',
     choices, answer,
-    explanation: `The second sentence expresses ${TRANS[rel].label} in relation to the first, so "${correct.replace(',', '')}" is the logical transition. The other choices signal a different relationship (${otherRels.map((r) => TRANS[r].label).join(', ')}).`,
+    explanation: `Choice ${letterOf(0)} is the best answer. ${it.why} ${it.d.map((d, n) => `Choice ${letterOf(n + 1)}, "${d}", ${it.no && it.no[n] ? it.no[n] : 'signals a relationship that does not match the one between these sentences.'}`).join(' ')}`,
   };
 }
 
-// --- Rhetorical Synthesis ------------------------------------------------------
-const ENTITIES = [
-  { kind: 'bridge', name: 'the Ivory Span', made: 'designed', by: 'engineer', year: 1931, feature: 'uses a single curved steel arch', place: true },
-  { kind: 'novel', name: 'The Salt Orchard', made: 'written', by: 'novelist', year: 1987, feature: 'is told entirely through letters', place: false },
-  { kind: 'species of frog', name: 'the glass-bellied tree frog', made: 'first described', by: 'biologist', year: 2009, feature: 'has transparent skin on its underside', place: true },
-  { kind: 'painting', name: 'Harvest at Dusk', made: 'painted', by: 'painter', year: 1904, feature: 'uses only three colors', place: false },
-  { kind: 'observatory', name: 'the Highridge Observatory', made: 'founded', by: 'astronomer', year: 1958, feature: 'sits above 4,000 meters', place: true },
-  { kind: 'symphony', name: 'Rivers of Light', made: 'composed', by: 'composer', year: 1962, feature: 'includes recorded birdsong', place: false },
-  { kind: 'library', name: 'the Lantern Library', made: 'designed', by: 'architect', year: 2015, feature: 'is powered entirely by solar panels', place: true },
-  { kind: 'film', name: 'Paper Moons', made: 'directed', by: 'filmmaker', year: 1999, feature: 'was shot in a single continuous take', place: false },
-  { kind: 'irrigation system', name: 'the terrace canals', made: 'engineered', by: 'engineer', year: 1874, feature: 'relies only on gravity to move water', place: true },
-  { kind: 'poetry collection', name: 'Night Inventory', made: 'written', by: 'poet', year: 2011, feature: 'arranges its poems alphabetically by title', place: false },
-];
-export function synthesis(rng, i, region) {
-  const e = ENTITIES[i % ENTITIES.length];
-  const person = nameOf(rng, region), place = placeOf(rng, region);
-  const goal = Math.floor(i / ENTITIES.length) % 4;
-  const notes = [
-    `${cap(e.name)} is ${article(e.kind)} ${e.kind}.`,
-    `It was ${e.made} by ${e.by} ${person}.`,
-    `It was completed in ${e.year}.`,
-    e.place ? `It is located in ${place}.` : `It was first presented in ${rng.pick(['a small gallery', 'a regional festival', 'a university hall', 'a local theater'])}.`,
-    `It ${e.feature}.`,
-  ];
-  const sYear = `${cap(e.name)} was completed in ${e.year}.`;
-  const sIntro = `${cap(e.name)}, ${article(e.kind)} ${e.kind} ${e.made} by ${e.by} ${person}, ${e.feature}.`;
-  const sFeature = `What makes ${e.name} distinctive is that it ${e.feature}.`;
-  const sPerson = `${e.by.charAt(0).toUpperCase() + e.by.slice(1)} ${person} ${e.made} ${e.name}.`;
-  const sVague = `${cap(e.name)} is a well-known ${e.kind}.`;
-  const goals = [
-    { goal: `emphasize when ${e.name} was completed`, correct: `${cap(e.name)}, ${e.made} by ${person}, was completed in ${e.year}.`, d: [sFeature, sPerson, sVague] },
-    { goal: `introduce ${e.name} to an audience unfamiliar with it`, correct: sIntro, d: [sYear, `It ${e.feature}, and it was completed in ${e.year}.`, sVague] },
-    { goal: `emphasize a distinctive feature of ${e.name}`, correct: sFeature, d: [sYear, sPerson, sVague] },
-    { goal: `identify who created ${e.name}`, correct: `${cap(e.name)} was ${e.made} by ${e.by} ${person}.`, d: [sYear, sFeature, sVague] },
-  ][goal];
-  const { choices, answer } = buildChoices(rng, goals.correct, goals.d);
+// --- Rhetorical Synthesis ------------------------------------------------------------------
+function synthesis(rng, i, region, lvl) {
+  const k = Math.floor(i / 3) * 3 + lvl;
+  const rec = SYNTH[k % SYNTH.length];
+  const g = Math.floor(k / SYNTH.length) % rec.goals.length;
+  const goal = rec.goals[g];
+  const others = rec.goals.filter((_, n) => n !== g);
+  const { choices, answer, letterOf } = arrange(rng, goal.s, others.map((o) => o.s));
+  const passage = `While researching a topic, a student has taken the following notes:\n\n${rec.notes.map((n) => `• ${n}`).join('\n')}`;
+  const lc = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+  const expl = [`Choice ${letterOf(0)} is the best answer. The student wants to ${goal.g}, and this sentence does so: ${lc(goal.why)}`];
+  others.forEach((o, n) => expl.push(`Choice ${letterOf(n + 1)} is accurate to the notes, but it would better serve a different goal (to ${o.g}); it does not ${goal.g}.`));
   return {
-    passage: 'While researching a topic, a student has taken the following notes:\n' + notes.map((n) => '• ' + n).join('\n'),
-    prompt: `The student wants to ${goals.goal}. Which choice most effectively uses relevant information from the notes to accomplish this goal?`,
-    choices, answer,
-    explanation: `Match the sentence to the stated goal: ${goals.goal}. Only the correct choice does that directly. The others are accurate according to the notes but focus on a different detail (or, in the case of the vague choice, give no specific information at all).`,
-  };
-}
-
-// --- Boundaries -----------------------------------------------------------------
-const CLAUSES = [
-  ['The expedition reached the summit before noon', 'the descent took the rest of the day'],
-  ['{N} spent a decade cataloging the island\'s mosses', 'the resulting guide is still used today'],
-  ['The old lighthouse no longer guides ships', 'it now houses a small maritime museum'],
-  ['Saffron is harvested entirely by hand', 'it is one of the most expensive spices in the world'],
-  ['The orchestra rehearsed in an empty warehouse', 'the acoustics there were surprisingly rich'],
-  ['{N} tested the new alloy at extreme temperatures', 'it remained stable even at 900 degrees Celsius'],
-  ['Most of the ancient city lies underwater', 'divers continue to map its streets'],
-  ['The poet rarely gave public readings', 'recordings of her voice are extremely rare'],
-  ['Monarch butterflies migrate thousands of kilometers', 'no single butterfly completes the full round trip'],
-  ['The village relies on a single mountain spring', 'residents carefully monitor its flow each summer'],
-  ['{N} rewrote the opening chapter eleven times', 'the final version is only two pages long'],
-  ['The glacier has retreated nearly a kilometer', 'a new lake has formed in the valley it once filled'],
-];
-const ROLES = ['a marine biologist', 'an award-winning architect', 'a historian of medieval trade', 'a celebrated violinist', 'a professor of linguistics', 'a pioneering software engineer'];
-export function boundaries(rng, i, region) {
-  const name = nameOf(rng, region);
-  const [a, b] = CLAUSES[i % CLAUSES.length].map((s) => s.replace(/\{N\}/g, name));
-  const words = a.split(' ');
-  const last = words.pop();
-  const head = words.join(' ');
-  const kind = Math.floor(i / CLAUSES.length) % 4;
-  if (kind === 0) {
-    const correct = `${last};`;
-    const { choices, answer } = buildChoices(rng, correct, [`${last},`, `${last}`, `${last}, and,`]);
-    return {
-      passage: `${head} ______ ${b}.`,
-      prompt: 'Which choice completes the text so that it conforms to the conventions of Standard English?',
-      choices, answer,
-      explanation: 'Both parts of the sentence are independent clauses. A semicolon can join two independent clauses. A comma alone creates a comma splice, no punctuation creates a run-on, and ", and," misplaces punctuation around the conjunction.',
-    };
-  }
-  if (kind === 1) {
-    const adv = rng.pick(['however', 'as a result', 'in fact', 'consequently', 'nevertheless']);
-    const correct = `${last}; ${adv},`;
-    const { choices, answer } = buildChoices(rng, correct, [`${last}, ${adv},`, `${last}; ${adv}`, `${last} ${adv};`]);
-    return {
-      passage: `${head} ______ ${b}.`,
-      prompt: 'Which choice completes the text so that it conforms to the conventions of Standard English?',
-      choices, answer,
-      explanation: `"${cap(adv)}" is a conjunctive adverb, not a conjunction, so it cannot join two independent clauses with only commas. Use a semicolon before it and a comma after it.`,
-    };
-  }
-  if (kind === 2) {
-    const correct = `${last}. ${cap(b.split(' ')[0])}`;
-    const rest = b.split(' ').slice(1).join(' ');
-    const { choices, answer } = buildChoices(rng, correct, [`${last}, ${b.split(' ')[0]}`, `${last} ${b.split(' ')[0]}`, `${last}: and ${b.split(' ')[0]}`]);
-    return {
-      passage: `${head} ______ ${rest}.`,
-      prompt: 'Which choice completes the text so that it conforms to the conventions of Standard English?',
-      choices, answer,
-      explanation: 'The text contains two complete thoughts. Separating them with a period creates two grammatical sentences. A comma alone is a comma splice, no punctuation is a run-on, and a colon followed by "and" is not standard.',
-    };
-  }
-  const role = ROLES[i % ROLES.length];
-  const correct = `${name}, ${role},`;
-  const { choices, answer } = buildChoices(rng, correct, [`${name} ${role},`, `${name}, ${role}`, `${name}; ${role},`]);
-  return {
-    passage: `______ has published a new study showing that ${b}.`,
-    prompt: 'Which choice completes the text so that it conforms to the conventions of Standard English?',
-    choices, answer,
-    explanation: `"${role}" is a nonessential appositive that renames ${name}. Nonessential elements must be set off with a matching pair of commas, one before and one after.`,
-  };
-}
-
-// --- Form, Structure, and Sense ---------------------------------------------------
-const SV = [
-  ['The collection of rare manuscripts', true, 'housed in a climate-controlled vault'],
-  ['The sequence of events leading to the discovery', true, 'described in detail in the report'],
-  ['Each of the participating schools', true, 'required to submit a budget'],
-  ['The results of the survey', false, 'surprising to many economists'],
-  ['The paintings in the east gallery', false, 'scheduled for restoration next year'],
-  ['Neither the captain nor the sailors', false, 'aware of the approaching storm'],
-  ['The team of engineers', true, 'confident that the design will hold'],
-  ['The fossils discovered near the riverbank', false, 'older than scientists first estimated'],
-  ['A series of lectures on ancient astronomy', true, 'planned for the spring semester'],
-  ['The bees in the observation hive', false, 'remarkably calm despite the crowd'],
-];
-export function fss(rng, i, region) {
-  const name = nameOf(rng, region);
-  const kind = Math.floor(i / SV.length) % 3;
-  if (kind < 2) {
-    const [subj, singular, pred] = SV[i % SV.length];
-    const correct = singular ? 'is' : 'are';
-    const { choices, answer } = buildChoices(rng, correct, singular ? ['are', 'have been', 'were being'] : ['is', 'has been', 'was being']);
-    return {
-      passage: `According to ${name}, ${subj.charAt(0).toLowerCase() + subj.slice(1)} ______ ${pred}.`,
-      prompt: 'Which choice completes the text so that it conforms to the conventions of Standard English?',
-      choices, answer,
-      explanation: singular
-        ? `The grammatical subject is singular (${subj.split(' ').slice(0, 2).join(' ')}...), even though a plural noun appears in the phrase that follows it. A singular subject takes the singular verb "is."`
-        : `The subject (${subj}) is plural${subj.startsWith('Neither') ? ', and with "neither...nor" the verb agrees with the nearer noun, "sailors"' : ''}, so it requires the plural verb "are."`,
-    };
-  }
-  const nouns = [['the committee', 'its'], ['the researchers', 'their'], ['the city council', 'its'], ['the students', 'their'], ['the company', 'its']];
-  const [noun, pron] = nouns[i % nouns.length];
-  const { choices, answer } = buildChoices(rng, pron, pron === 'its' ? ['their', "it's", 'they\'re'] : ['its', "they're", 'there']);
-  return {
-    passage: `After months of debate, ${noun} announced ______ decision to fund ${name}'s proposal.`,
-    prompt: 'Which choice completes the text so that it conforms to the conventions of Standard English?',
-    choices, answer,
-    explanation: `The pronoun refers to "${noun}", which is ${pron === 'its' ? 'a singular noun, so the singular possessive "its" is correct ("it\'s" means "it is")' : 'plural, so the plural possessive "their" is correct ("they\'re" means "they are")'}.`,
+    passage,
+    prompt: `The student wants to ${goal.g}. Which choice most effectively uses relevant information from the notes to accomplish this goal?`,
+    choices, answer, explanation: expl.join(' '),
   };
 }
 

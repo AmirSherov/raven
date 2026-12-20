@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useStore, updateProfile, resetAll, resolveTheme, setTheme, uploadAvatar, removeAvatar, changePassword, deleteAccount, logout } from '../store';
 import { useT } from '../i18n';
+import { Modal, confirmDialog } from '../components/Modal';
 import Avatar from '../components/Avatar';
 import { Icon } from '../components/Icons';
 
@@ -74,18 +75,12 @@ function DeleteAccount() {
     <>
       <button className="btn btn-ghost btn-sm" style={{ color: 'var(--bad)' }} onClick={() => setOpen(true)}>{t('Delete account')}</button>
       {open && (
-        <div className="modal-back" onClick={() => setOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0, fontFamily: 'var(--font-display)', fontSize: 22 }}>{t('Delete your account?')}</h3>
-            <p style={{ color: 'var(--text-2)' }}>{t('This permanently deletes your account and all your progress. Enter your password to confirm.')}</p>
+        <Modal onClose={() => setOpen(false)} size="sm" title={t('Delete your account?')} dismissible={!busy}
+          footer={<><button className="btn btn-ghost" onClick={() => setOpen(false)}>{t('Cancel')}</button><button className="btn btn-danger" disabled={!pw || busy} onClick={run}>{t('Delete forever')}</button></>}>
+            <p className="ui-modal-text" style={{ marginBottom: 14 }}>{t('This permanently deletes your account and all your progress. Enter your password to confirm.')}</p>
             <input className="input" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder={t('Password')} autoFocus />
             {err && <div className="form-error">{err}</div>}
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 18 }}>
-              <button className="btn btn-ghost" onClick={() => setOpen(false)}>{t('Cancel')}</button>
-              <button className="btn btn-gold" style={{ background: 'var(--bad)', color: '#fff' }} disabled={!pw || busy} onClick={run}>{t('Delete forever')}</button>
-            </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </>
   );
@@ -111,7 +106,15 @@ export default function Settings() {
         <div className="field"><label>{t('Email')}</label>
           <input className="input" value={user.email} disabled /></div>
         <div className="field"><label>{t('Goal score')}: {p.goal}</label>
-          <input type="range" min="800" max="1600" step="10" value={p.goal} onChange={(e) => updateProfile({ goal: Number(e.target.value) })} style={{ accentColor: 'var(--gold)' }} /></div>
+          <input type="range" min="800" max="1600" step="10" value={p.goal} onChange={(e) => updateProfile({ goal: Number(e.target.value) })} style={{ accentColor: 'var(--accent)', width: '100%' }} /></div>
+        <div className="field"><label>{t('Daily goal')}</label>
+          <div className="seg">
+            {[10, 20, 30, 50, 80].map((v) => (
+              <button key={v} className={(p.dailyGoal || 20) === v ? 'on' : ''} onClick={() => updateProfile({ dailyGoal: v })}>{v}</button>
+            ))}
+          </div>
+          <div className="muted">{t('Questions per day. Your ring on the dashboard fills as you practice.')}</div>
+        </div>
         <div className="field"><label>{t("Test date")}</label>
           <input className="input" type="date" value={p.examDate} onChange={(e) => e.target.value && updateProfile({ examDate: e.target.value })} /></div>
         <div className="field"><label>{t('Language')}</label>
@@ -142,7 +145,7 @@ export default function Settings() {
         <div className="muted" style={{ marginBottom: 12 }}>{t('Signed in as {email}', { email: user.email })}</div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button className="btn btn-ghost btn-sm" onClick={logout}>{t('Sign out')}</button>
-          <button className="btn btn-ghost btn-sm" style={{ color: 'var(--bad)' }} onClick={() => confirm(t('Delete all progress? This cannot be undone.')) && resetAll()}>{t("Reset progress")}</button>
+          <button className="btn btn-ghost btn-sm" style={{ color: 'var(--bad)' }} onClick={async () => { if (await confirmDialog(t('Delete all progress? This cannot be undone.'), { title: t('Reset progress'), confirmLabel: t('Reset progress') })) resetAll(); }}>{t("Reset progress")}</button>
           <DeleteAccount />
         </div>
         <div className="muted" style={{ marginTop: 12 }}>{t("Resetting deletes all tests, answers, mistakes, streaks, and tutor history.")}</div>

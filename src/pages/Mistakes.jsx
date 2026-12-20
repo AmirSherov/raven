@@ -38,7 +38,7 @@ export default function Mistakes() {
         <img src={photo3} alt={t('Student giving a thumbs up')} />
       </section>
 
-      <div className="card gold" style={{ display: 'flex', gap: 20, alignItems: 'center', flexWrap: 'wrap', marginBottom: 16 }}>
+      <div className="card accent" style={{ display: 'flex', gap: 20, alignItems: 'center', flexWrap: 'wrap', marginBottom: 16 }}>
         <div style={{ flex: 1, minWidth: 220 }}>
           <div className="stat-label">{t("Open mistakes")}</div>
           <div className="stat-value">{items.length}</div>
@@ -48,7 +48,7 @@ export default function Mistakes() {
           <option value="all">{t("All domains")}</option>
           {DOMAINS.map((d) => <option key={d.id} value={d.id}>{t(d.name)}</option>)}
         </select>
-        <button className="btn btn-gold btn-lg" disabled={!items.length} onClick={() => start(items, t('Mistake mini test · {n} {q}', { n: Math.min(20, items.length), q: t.n(Math.min(20, items.length), 'question') }))}>
+        <button className="btn btn-primary btn-lg" disabled={!items.length} onClick={() => start(items, t('Mistake mini test · {n} {q}', { n: Math.min(20, items.length), q: t.n(Math.min(20, items.length), 'question') }))}>
           {t('Start mini test')}{items.length > 20 ? ' (20)' : ''}
         </button>
       </div>

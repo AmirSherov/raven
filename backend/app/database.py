@@ -60,6 +60,28 @@ engine = _make_engine()
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
+def ensure_columns(eng: Engine) -> None:
+    """Lightweight forward migration: add columns that exist in the models but not yet in the database.
+
+    ``create_all`` creates missing tables but never alters existing ones; new columns are always nullable
+    (or have a server-side default), so adding them in place is safe on SQLite and PostgreSQL alike.
+    """
+    from sqlalchemy import inspect, text
+
+    insp = inspect(eng)
+    existing_tables = set(insp.get_table_names())
+    with eng.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if table.name not in existing_tables:
+                continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                ddl_type = col.type.compile(dialect=eng.dialect)
+                conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {ddl_type}'))
+
+
 def get_db() -> Iterator[Session]:
     db = SessionLocal()
     try:

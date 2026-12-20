@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../../api';
 import { useT } from '../../i18n';
 import { Empty, Err, Field, Modal, fmtDay, fmtTime, fromLocalInput, relDay, toLocalInput } from './shared';
+import { confirmDialog } from '../../components/Modal';
 
 function LessonEditor({ gid, group, initial, onClose, onSaved }) {
   const t = useT();
@@ -29,11 +30,11 @@ function LessonEditor({ gid, group, initial, onClose, onSaved }) {
         </div>
         <Field label={t('Lesson link (Zoom, Meet…)')}><input className="input" type="url" value={f.meetingUrl} onChange={set('meetingUrl')} placeholder="https://" /></Field>
         <Field label={t('Notes for students')} hint={t('Plan, materials or a summary — shown to the group.')}><textarea className="input" rows={4} value={f.notes} onChange={set('notes')} /></Field>
-        {initial && <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={f.isCancelled} onChange={(e) => setF({ ...f, isCancelled: e.target.checked })} style={{ accentColor: 'var(--gold)' }} />{t('This lesson is cancelled')}</label>}
+        {initial && <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={f.isCancelled} onChange={(e) => setF({ ...f, isCancelled: e.target.checked })} style={{ accentColor: 'var(--accent)' }} />{t('This lesson is cancelled')}</label>}
         <Err>{err}</Err>
-        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+        <div className="modal-actions" style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
           <button className="btn btn-ghost" onClick={onClose}>{t('Cancel')}</button>
-          <button className="btn btn-gold" disabled={busy || !f.startsAt} onClick={save}>{t('Save')}</button>
+          <button className="btn btn-primary" disabled={busy || !f.startsAt} onClick={save}>{t('Save')}</button>
         </div>
       </div>
     </Modal>
@@ -69,7 +70,7 @@ export default function LessonsTab({ gid, group, reload }) {
     try { const r = await api.post(`/groups/${gid}/lessons/generate`, { weeks: 4 }); if (!r.created) setErr(t('Nothing to add: the next 4 weeks are already planned.')); reload(); } catch (e) { setErr(e.message); }
     setBusy(false);
   };
-  const remove = async (l) => { if (!window.confirm(t('Delete this lesson?'))) return; try { await api.del(`/groups/${gid}/lessons/${l.id}`); reload(); } catch (e) { setErr(e.message); } };
+  const remove = async (l) => { if (!await confirmDialog(t('Delete this lesson?'))) return; try { await api.del(`/groups/${gid}/lessons/${l.id}`); reload(); } catch (e) { setErr(e.message); } };
   const cancel = async (l) => { try { await api.patch(`/groups/${gid}/lessons/${l.id}`, { isCancelled: !l.isCancelled }); reload(); } catch (e) { setErr(e.message); } };
   const row = (l) => (
     <LessonRow key={l.id} l={l}>
@@ -85,7 +86,7 @@ export default function LessonsTab({ gid, group, reload }) {
         <div className="muted">{t('Lessons appear in the students’ schedule and on their home screen.')}</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn btn-ghost" disabled={busy || !group.schedule.length} title={group.schedule.length ? '' : t('Add days and times to the weekly schedule first')} onClick={generate}>{t('Plan next 4 weeks')}</button>
-          <button className="btn btn-gold" onClick={() => setEdit('new')}>+ {t('New lesson')}</button>
+          <button className="btn btn-primary" onClick={() => setEdit('new')}>+ {t('New lesson')}</button>
         </div>
       </div>
       <Err>{err}</Err>

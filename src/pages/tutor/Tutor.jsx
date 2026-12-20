@@ -10,6 +10,7 @@ import ChatList from './ChatList';
 import Markdown from './Markdown';
 import { compressImage, streamPost } from './stream';
 import './tutor.css';
+import { confirmDialog } from '../../components/Modal';
 
 const MODES = [
   { id: 'explain', label: 'Explain', hint: 'Step-by-step solutions' },
@@ -108,7 +109,7 @@ function QuestionCard({ qid }) {
   return (
     <div className="tu-qcard">
       <div className="tu-qcard-head">
-        <span className="chip gold">{t('Question')} #{q.id}</span>
+        <span className="chip accent">{t('Question')} #{q.id}</span>
         <span className={`chip ${q.difficulty}`}>{t(q.difficulty)}</span>
         <button className="link-btn" onClick={() => setOpen(!open)}>{open ? t('Hide question') : t('Show question')}</button>
       </div>
@@ -314,7 +315,7 @@ export default function Tutor({ id, query }) {
   const rename = async (cid, title) => { try { const c = await api.patch(`/tutor/chats/${cid}`, { title }); setChats((l) => l.map((x) => (x.id === cid ? { ...x, title: c.title } : x))); if (chat?.id === cid) setChat((x) => ({ ...x, title: c.title })); } catch (e) { setError(errorText(t, e)); } };
   const pin = async (c) => { try { const r = await api.patch(`/tutor/chats/${c.id}`, { pinned: !c.pinned }); touchList({ ...c, pinned: r.pinned }); } catch (e) { setError(errorText(t, e)); } };
   const remove = async (c) => {
-    if (!window.confirm(t('Delete “{name}”?', { name: c.title }))) return;
+    if (!await confirmDialog(t('Delete “{name}”?', { name: c.title }))) return;
     try { await api.del(`/tutor/chats/${c.id}`); setChats((l) => l.filter((x) => x.id !== c.id)); if (chat?.id === c.id) newChat(); } catch (e) { setError(errorText(t, e)); }
   };
 

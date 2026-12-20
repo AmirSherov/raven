@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db, utcnow
 from ..deps import current_user
-from ..models import ActivityDay, Attempt, Group, Mistake, Question, SessionQuestion, TestSession, TutorMessage, User
+from ..models import StudyTask, ActivityDay, Attempt, Group, Mistake, Question, SessionQuestion, TestSession, TutorMessage, User
 from ..schemas.auth import DeleteAccountIn, ProfileUpdate, UserOut
 from ..schemas.study import LegacyImport
 from ..security import verify_password
@@ -37,13 +37,15 @@ def update_me(body: ProfileUpdate, user: User = Depends(current_user), db: Sessi
     if "name" in sent and body.name is not None:
         user.name = " ".join(body.name.split()) or user.name
     p = user.profile
-    for field in ("goal", "region", "lang"):
+    for field in ("goal", "region", "lang", "daily_goal"):
         if field in sent and getattr(body, field) is not None:
             setattr(p, field, getattr(body, field))
     if "exam_date" in sent:
         p.exam_date = body.exam_date
     if "theme" in sent:
         p.theme = body.theme
+    if "onboarded" in sent and body.onboarded is not None:
+        p.onboarded_at = (p.onboarded_at or utcnow()) if body.onboarded else None
     db.commit()
     return user_out(user)
 
@@ -67,7 +69,7 @@ def remove_avatar(user: User = Depends(current_user), db: Session = Depends(get_
 
 def wipe_progress(db: Session, user_id: int) -> None:
     db.execute(delete(SessionQuestion).where(SessionQuestion.session_id.in_(select(TestSession.id).where(TestSession.user_id == user_id))))
-    for model in (TestSession, Attempt, Mistake, ActivityDay, TutorMessage):
+    for model in (TestSession, Attempt, Mistake, ActivityDay, TutorMessage, StudyTask):
         db.execute(delete(model).where(model.user_id == user_id))
     delete_images(delete_user_chats(db, user_id))
 

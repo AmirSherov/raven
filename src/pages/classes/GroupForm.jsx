@@ -63,9 +63,9 @@ export default function GroupForm({ initial, onSubmit, onCancel, submitLabel }) 
         <Field label={t('Lesson link (Zoom, Meet…)')}><input className="input" type="url" value={f.meetingUrl} onChange={set('meetingUrl')} placeholder="https://" /></Field>
       </div>
       <Err>{err}</Err>
-      <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+      <div className="modal-actions" style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
         <button className="btn btn-ghost" onClick={onCancel}>{t('Cancel')}</button>
-        <button className="btn btn-gold" disabled={busy || !f.name.trim()} onClick={submit}>{submitLabel || t('Save')}</button>
+        <button className="btn btn-primary" disabled={busy || !f.name.trim()} onClick={submit}>{submitLabel || t('Save')}</button>
       </div>
     </div>
   );

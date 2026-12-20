@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import { useStore } from '../store';
 import Avatar from '../components/Avatar';
+import { Modal as UiModal, confirmDialog } from '../components/Modal';
 
 // Staff-only console (English only). The server enforces the admin role on every /api/admin route.
 const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString() : '—');
@@ -33,14 +34,7 @@ function Pager({ page, size, total, onPage }) {
 }
 
 function Modal({ title, onClose, children, wide }) {
-  return (
-    <div className="modal-back" onClick={onClose}>
-      <div className="modal" style={wide ? { width: 'min(760px, 100%)' } : undefined} onClick={(e) => e.stopPropagation()}>
-        <h3 style={{ marginTop: 0, fontFamily: 'var(--font-display)', fontSize: 22 }}>{title}</h3>
-        {children}
-      </div>
-    </div>
-  );
+  return <UiModal title={title} onClose={onClose} size={wide ? 'lg' : 'md'}>{children}</UiModal>;
 }
 
 // ---------------- Overview ----------------
@@ -103,7 +97,7 @@ function UserDetail({ id, me, onClose, onChanged }) {
   const load = useCallback(() => api.get(`/admin/users/${id}`).then(setU).catch((e) => setErr(e.message)), [id]);
   useEffect(() => { load(); }, [load]);
   const act = async (fn, msg) => {
-    if (msg && !confirm(msg)) return;
+    if (msg && !(await confirmDialog(msg))) return;
     setErr('');
     try { await fn(); await load(); onChanged(); } catch (e) { setErr(e.message); }
   };
@@ -115,7 +109,7 @@ function UserDetail({ id, me, onClose, onChanged }) {
       <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 14 }}>
         <Avatar user={u} size={56} />
         <div><div>{u.email}</div><div className="muted">Joined {fmtDate(Date.parse(u.createdAt))} · last sign-in {fmtDate(u.lastLoginAt)}</div></div>
-        <span className={`chip ${u.role === 'admin' ? 'gold' : ''}`} style={{ marginLeft: 'auto' }}>{u.role}</span>
+        <span className={`chip ${u.role === 'admin' ? 'accent' : ''}`} style={{ marginLeft: 'auto' }}>{u.role}</span>
         {!u.isActive && <span className="chip hard">disabled</span>}
       </div>
       <div className="grid g3" style={{ gap: 10 }}>
@@ -131,7 +125,7 @@ function UserDetail({ id, me, onClose, onChanged }) {
         <button className="btn btn-ghost btn-sm" onClick={() => { const pw = prompt('New password (min. 8 characters):'); if (pw) act(() => api.post(`/admin/users/${id}/reset-password`, { newPassword: pw })); }}>Reset password</button>
         <button className="btn btn-ghost btn-sm" onClick={() => act(() => api.post(`/admin/users/${id}/reset-progress`), `Delete all progress of ${u.name}?`)}>Reset progress</button>
         <button className="btn btn-ghost btn-sm" style={{ color: 'var(--bad)' }} disabled={self} onClick={() => act(async () => { await api.del(`/admin/users/${id}`); onClose(); }, `Permanently delete ${u.name} and all their data?`)}>Delete user</button>
-        <button className="btn btn-gold btn-sm" style={{ marginLeft: 'auto' }} onClick={onClose}>Close</button>
+        <button className="btn btn-primary btn-sm" style={{ marginLeft: 'auto' }} onClick={onClose}>Close</button>
       </div>
     </Modal>
   );
@@ -150,7 +144,7 @@ function NewUser({ onClose, onCreated }) {
         <div className="field"><label>Password</label><input className="input" type="text" value={f.password} onChange={set('password')} placeholder="min. 8 characters" /></div>
         <div className="field"><label>Role</label><select className="select" value={f.role} onChange={set('role')}><option value="student">Student</option><option value="admin">Administrator</option></select></div>
         {err && <div className="form-error">{err}</div>}
-        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-gold" disabled={!f.name || !f.email || f.password.length < 8} onClick={save}>Create</button></div>
+        <div className="modal-actions" style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={!f.name || !f.email || f.password.length < 8} onClick={save}>Create</button></div>
       </div>
     </Modal>
   );
@@ -170,7 +164,7 @@ function Users() {
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <input className="input" style={{ flex: 1, minWidth: 200 }} placeholder="Search name or email…" value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="select" style={{ width: 150 }} value={role} onChange={(e) => setRole(e.target.value)}><option value="">All roles</option><option value="student">Students</option><option value="admin">Admins</option></select>
-        <button className="btn btn-gold" onClick={() => setCreating(true)}>New user</button>
+        <button className="btn btn-primary" onClick={() => setCreating(true)}>New user</button>
       </div>
       {error && <div className="form-error">{error}</div>}
       <div className="table-wrap">
@@ -228,7 +222,7 @@ function QuestionEditor({ initial, skills, onClose, onSaved }) {
           <div className="field"><label>Choices — select the correct one</label>
             {f.choices.map((c, i) => (
               <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <input type="radio" name="correct" checked={Number(f.answer) === i} onChange={() => setF({ ...f, answer: i })} style={{ accentColor: 'var(--gold)' }} />
+                <input type="radio" name="correct" checked={Number(f.answer) === i} onChange={() => setF({ ...f, answer: i })} style={{ accentColor: 'var(--accent)' }} />
                 <b>{String.fromCharCode(65 + i)}</b>
                 <input className="input" value={c} onChange={(e) => setF({ ...f, choices: f.choices.map((x, j) => (j === i ? e.target.value : x)) })} />
               </div>
@@ -238,7 +232,7 @@ function QuestionEditor({ initial, skills, onClose, onSaved }) {
         <div className="field"><label>Explanation</label><textarea className="input" rows={3} value={f.explanation} onChange={set('explanation')} /></div>
         {initial?.extra && <div className="muted">This question also has extra data (table / formatting) that is preserved.</div>}
         {err && <div className="form-error">{err}</div>}
-        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-gold" disabled={busy || !f.prompt.trim() || !f.skill} onClick={save}>Save</button></div>
+        <div className="modal-actions" style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !f.prompt.trim() || !f.skill} onClick={save}>Save</button></div>
       </div>
     </Modal>
   );
@@ -255,7 +249,7 @@ function Questions() {
   const { items, total, loading, error, reload } = useList('/admin/questions', { q: dq, ...filters, page, size: 20 });
   const setF = (k) => (e) => setFilters({ ...filters, [k]: e.target.value });
   const remove = async (x) => {
-    if (!confirm(`Delete ${x.id}?`)) return;
+    if (!await confirmDialog(`Delete ${x.id}?`)) return;
     try { await api.del(`/admin/questions/${x.id}`); reload(); } catch (e) { alert(e.message); }
   };
   const toggle = async (x) => {
@@ -269,7 +263,7 @@ function Questions() {
         <select className="select" style={{ width: 190 }} value={filters.skill} onChange={setF('skill')}><option value="">All skills</option>{skills.filter((s) => !filters.section || s.section === filters.section).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         <select className="select" style={{ width: 130 }} value={filters.difficulty} onChange={setF('difficulty')}><option value="">Any level</option><option>easy</option><option>medium</option><option>hard</option></select>
         <select className="select" style={{ width: 130 }} value={filters.active} onChange={setF('active')}><option value="">Any status</option><option value="true">Active</option><option value="false">Hidden</option></select>
-        <button className="btn btn-gold" onClick={() => setEdit('new')}>New question</button>
+        <button className="btn btn-primary" onClick={() => setEdit('new')}>New question</button>
       </div>
       {error && <div className="form-error">{error}</div>}
       <div className="table-wrap">
@@ -305,7 +299,7 @@ function Waitlist() {
   const { items, total, loading, error, reload } = useList('/admin/waitlist', { page, size: 50 });
   const [err, setErr] = useState('');
   const remove = async (w) => {
-    if (!window.confirm(`Remove ${w.email} from the waitlist?`)) return;
+    if (!await confirmDialog(`Remove ${w.email} from the waitlist?`)) return;
     try { await api.del(`/admin/waitlist/${w.id}`); reload(); } catch (e) { setErr(e.message); }
   };
   const copy = () => navigator.clipboard?.writeText(items.map((w) => w.email).join(', '));

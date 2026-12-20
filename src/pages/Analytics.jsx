@@ -62,7 +62,7 @@ export default function Analytics() {
           {weak.map((r) => (
             <div key={r.id} className="row">
               <div className="grow"><div className="ttl" style={{ fontSize: 14 }}>{t(r.name)}</div><div className="muted">{r.pct}% · {r.n} {t.n(r.n, 'question')}</div></div>
-              <button className="btn btn-gold btn-sm" onClick={() => drill(r.id, r.name)}>{t("Drill 10")}</button>
+              <button className="btn btn-primary btn-sm" onClick={() => drill(r.id, r.name)}>{t("Drill 10")}</button>
             </div>
           ))}
         </div>

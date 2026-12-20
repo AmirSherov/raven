@@ -5,6 +5,7 @@ from pydantic import EmailStr
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..database import get_db
 from ..deps import client_ip
 from ..models import Domain, Question, Skill, WaitlistEntry
@@ -24,6 +25,13 @@ def public_stats(response: Response, db: Session = Depends(get_db)):
         "skills": db.scalar(select(func.count(Skill.id))) or 0,
         "domains": db.scalar(select(func.count(Domain.id))) or 0,
     }
+
+
+@router.get("/public/config")
+def public_config(response: Response):
+    """Client configuration that is not secret (third-party widget keys)."""
+    response.headers["Cache-Control"] = "public, max-age=600"
+    return {"desmosKey": get_settings().desmos_api_key}
 
 
 class WaitlistIn(CamelModel):

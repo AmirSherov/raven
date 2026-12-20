@@ -5,11 +5,11 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, UploadFile
-from sqlalchemy import func, select
+from sqlalchemy import Integer, cast, func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..models import ActivityDay, Assignment, AssignmentFile, AssignmentProgress, Attempt, Group, GroupMember, Lesson, TestSession, User
+from ..models import ActivityDay, Assignment, AssignmentFile, AssignmentProgress, Attempt, Group, GroupMember, Lesson, Mistake, Question, TestSession, User
 from ..schemas.base import ms
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
@@ -81,6 +81,7 @@ def assignment_out(a: Assignment, mine: AssignmentProgress | None = None, counts
     out = {
         "id": a.id, "groupId": a.group_id, "lessonId": a.lesson_id, "title": a.title, "body": a.body, "links": a.links or [],
         "dueAt": ms(a.due_at), "createdAt": ms(a.created_at), "files": [file_out(f) for f in a.files],
+        "practice": a.practice or None,
     }
     if mine is not None or counts is None:
         out["mine"] = progress_out(mine)
@@ -91,8 +92,116 @@ def assignment_out(a: Assignment, mine: AssignmentProgress | None = None, counts
 
 def progress_out(p: AssignmentProgress | None) -> dict:
     if not p:
-        return {"done": False, "doneAt": None, "comment": "", "feedback": "", "grade": None}
-    return {"done": p.done_at is not None, "doneAt": ms(p.done_at), "comment": p.comment, "feedback": p.feedback, "grade": p.grade}
+        return {"done": False, "doneAt": None, "comment": "", "feedback": "", "grade": None, "score": None}
+    return {"done": p.done_at is not None, "doneAt": ms(p.done_at), "comment": p.comment, "feedback": p.feedback, "grade": p.grade, "score": p.score}
+
+
+# ---------- practice sets attached to homework ----------
+def build_practice(db: Session, spec) -> dict:
+    """Resolve a PracticeSpec into a stored question set (explicit qids are validated, filters are sampled)."""
+    if spec.qids:
+        wanted = list(dict.fromkeys(spec.qids))
+        found = set(db.scalars(select(Question.id).where(Question.id.in_(wanted), Question.is_active)))
+        qids = [q for q in wanted if q in found]
+    else:
+        stmt = select(Question.id).where(Question.is_active)
+        if spec.section != "all":
+            stmt = stmt.where(Question.section == spec.section)
+        if spec.domain:
+            stmt = stmt.where(Question.domain_id == spec.domain)
+        if spec.skill:
+            stmt = stmt.where(Question.skill_id == spec.skill)
+        if spec.difficulty != "all":
+            stmt = stmt.where(Question.difficulty == spec.difficulty)
+        qids = list(db.scalars(stmt.order_by(func.random()).limit(spec.count)))
+    if not qids:
+        raise HTTPException(422, "No questions match this practice set")
+    return {
+        "qids": qids, "count": len(qids), "minutes": spec.minutes, "section": spec.section, "domain": spec.domain,
+        "skill": spec.skill, "difficulty": spec.difficulty,
+    }
+
+
+def skill_stats_for(db: Session, user_ids: list[int]) -> dict[str, dict]:
+    """Accuracy per skill (latest answer to each question) across the given students."""
+    if not user_ids:
+        return {}
+    out: dict[str, dict] = {}
+    rows = db.execute(
+        select(Question.skill_id, Attempt.user_id, func.count(), func.sum(cast(Attempt.last_correct, Integer)))
+        .select_from(Attempt).join(Question, Question.id == Attempt.question_id).where(Attempt.user_id.in_(user_ids)).group_by(Question.skill_id, Attempt.user_id)
+    ).all()
+    for skill, uid, n, k in rows:
+        o = out.setdefault(skill, {"attempted": 0, "correct": 0, "students": 0, "perStudent": {}})
+        o["attempted"] += int(n)
+        o["correct"] += int(k or 0)
+        o["students"] += 1
+        o["perStudent"][uid] = round(100 * int(k or 0) / int(n)) if n else None
+    return out
+
+
+def student_report(db: Session, g: Group, u: User) -> dict:
+    """Everything a teacher needs to understand one student's progress."""
+    stats = member_stats(db, g.id, [u.id])[u.id]
+    skills = {k: {"attempted": v["attempted"], "correct": v["correct"]} for k, v in skill_stats_for(db, [u.id]).items()}
+    tests = db.scalars(
+        select(TestSession).where(TestSession.user_id == u.id, TestSession.status == "done", TestSession.score.isnot(None))
+        .order_by(TestSession.finished_at.desc()).limit(30)
+    ).all()
+    since = date.today() - timedelta(days=182)
+    activity = [d.isoformat() for d in db.scalars(select(ActivityDay.day).where(ActivityDay.user_id == u.id, ActivityDay.day >= since).order_by(ActivityDay.day))]
+    mistakes = dict(db.execute(
+        select(Question.skill_id, func.count()).select_from(Mistake).join(Question, Question.id == Mistake.question_id).where(Mistake.user_id == u.id).group_by(Question.skill_id)
+    ).all())
+    hw = db.execute(
+        select(Assignment, AssignmentProgress).outerjoin(AssignmentProgress, (AssignmentProgress.assignment_id == Assignment.id) & (AssignmentProgress.user_id == u.id))
+        .where(Assignment.group_id == g.id).order_by(Assignment.created_at.desc())
+    ).all()
+    p = u.profile
+    return {
+        "id": u.id, "name": u.name, "email": u.email, "avatarUrl": f"/media/avatars/{u.avatar}" if u.avatar else None,
+        "goal": p.goal if p else None, "examDate": p.exam_date.isoformat() if p and p.exam_date else None,
+        "stats": stats, "skills": skills, "mistakesBySkill": mistakes, "mistakes": sum(mistakes.values()), "activity": activity,
+        "tests": [{"id": t.id, "title": (t.config or {}).get("title") or "", "finishedAt": ms(t.finished_at), "score": t.score, "elapsed": t.elapsed} for t in tests],
+        "homework": [{"id": a.id, "title": a.title, "dueAt": ms(a.due_at), "practice": bool(a.practice), **progress_out(pr)} for a, pr in hw],
+    }
+
+
+def group_insights(db: Session, g: Group) -> dict:
+    """Class-wide picture: weakest skills, activity over the last four weeks, students who need attention."""
+    uids = [uid for (uid,) in db.execute(select(GroupMember.user_id).where(GroupMember.group_id == g.id))]
+    skills = skill_stats_for(db, uids)
+    since = date.today() - timedelta(days=27)
+    per_day = dict(db.execute(
+        select(ActivityDay.day, func.count()).where(ActivityDay.user_id.in_(uids), ActivityDay.day >= since).group_by(ActivityDay.day)
+    ).all()) if uids else {}
+    days = [(since + timedelta(days=i)) for i in range(28)]
+    now = datetime.now(timezone.utc)
+    overdue = dict(db.execute(
+        select(GroupMember.user_id, func.count(Assignment.id)).join(Assignment, Assignment.group_id == GroupMember.group_id)
+        .outerjoin(AssignmentProgress, (AssignmentProgress.assignment_id == Assignment.id) & (AssignmentProgress.user_id == GroupMember.user_id))
+        .where(GroupMember.group_id == g.id, Assignment.due_at.isnot(None), Assignment.due_at < now, AssignmentProgress.done_at.is_(None))
+        .group_by(GroupMember.user_id)
+    ).all()) if uids else {}
+    practice = []
+    # Filter in Python too: rows written before none_as_null may hold a JSON 'null' instead of SQL NULL.
+    sets = [a for a in db.scalars(select(Assignment).where(Assignment.group_id == g.id).order_by(Assignment.created_at.desc()).limit(60)) if a.practice][:12]
+    if sets:
+        results: dict[int, list[float]] = {}
+        for aid, sc in db.execute(select(AssignmentProgress.assignment_id, AssignmentProgress.score).where(
+            AssignmentProgress.assignment_id.in_([a.id for a in sets]), AssignmentProgress.score.isnot(None), AssignmentProgress.user_id.in_(uids or [-1]))):
+            if sc and sc.get("count"):
+                results.setdefault(aid, []).append(100.0 * (sc.get("correct") or 0) / sc["count"])
+        for a in sets:
+            r = results.get(a.id, [])
+            practice.append({"id": a.id, "title": a.title, "avg": round(sum(r) / len(r)) if r else None, "submitted": len(r), "dueAt": ms(a.due_at)})
+    return {
+        "memberCount": len(uids),
+        "skills": {k: {"attempted": v["attempted"], "correct": v["correct"], "students": v["students"], "perStudent": v["perStudent"]} for k, v in skills.items()},
+        "activity": [{"day": d.isoformat(), "students": per_day.get(d, 0)} for d in days],
+        "overdue": overdue,
+        "practice": practice,
+    }
 
 
 def next_lessons(db: Session, group_ids: list[int]) -> dict[int, Lesson]:

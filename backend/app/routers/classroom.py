@@ -196,6 +196,19 @@ def remove_member(gid: int, uid: int, user: User = Depends(staff_user), db: Sess
     return Response(status_code=204)
 
 
+@teacher.get("/{gid}/members/{uid}/report")
+def member_report(gid: int, uid: int, user: User = Depends(staff_user), db: Session = Depends(get_db)):
+    g = svc.group_for_staff(db, gid, user)
+    if not svc.is_member(db, gid, uid):
+        raise HTTPException(404, "Not a member")
+    return svc.student_report(db, g, db.get(User, uid))
+
+
+@teacher.get("/{gid}/insights")
+def insights(gid: int, user: User = Depends(staff_user), db: Session = Depends(get_db)):
+    return svc.group_insights(db, svc.group_for_staff(db, gid, user))
+
+
 # =====================================================================  teacher: lessons
 @teacher.post("/{gid}/lessons", status_code=201)
 def create_lesson(gid: int, body: LessonIn, user: User = Depends(staff_user), db: Session = Depends(get_db)):
@@ -255,7 +268,10 @@ def _check_lesson(db: Session, gid: int, lesson_id: int | None) -> None:
 def create_assignment(gid: int, body: AssignmentIn, user: User = Depends(staff_user), db: Session = Depends(get_db)):
     g = svc.group_for_staff(db, gid, user)
     _check_lesson(db, gid, body.lesson_id)
-    a = Assignment(group_id=g.id, lesson_id=body.lesson_id, title=body.title.strip(), body=body.body, links=[l.model_dump() for l in body.links], due_at=body.due_at)
+    a = Assignment(
+        group_id=g.id, lesson_id=body.lesson_id, title=body.title.strip(), body=body.body, links=[l.model_dump() for l in body.links], due_at=body.due_at,
+        practice=svc.build_practice(db, body.practice) if body.practice else None,
+    )
     db.add(a)
     db.commit()
     n = db.scalar(select(func.count()).select_from(GroupMember).where(GroupMember.group_id == gid)) or 0
@@ -278,6 +294,8 @@ def update_assignment(gid: int, aid: int, body: AssignmentPatch, user: User = De
     if "lesson_id" in sent:
         _check_lesson(db, gid, body.lesson_id)
         a.lesson_id = body.lesson_id
+    if "practice" in sent:
+        a.practice = svc.build_practice(db, body.practice) if body.practice else None
     db.commit()
     return svc.assignment_out(a, counts=(0, 0))
 
@@ -389,7 +407,7 @@ def overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
     ).scalars().all()
     return {
         "lessons": [{**svc.lesson_out(l), "groupName": names[l.group_id]} for l in lessons],
-        "homework": [{"id": a.id, "groupId": a.group_id, "groupName": names[a.group_id], "title": a.title, "dueAt": ms(a.due_at)} for a in hw[:6]],
+        "homework": [{"id": a.id, "groupId": a.group_id, "groupName": names[a.group_id], "title": a.title, "dueAt": ms(a.due_at), "practice": a.practice or None} for a in hw[:6]],
         "openHomework": len(hw),
     }
 

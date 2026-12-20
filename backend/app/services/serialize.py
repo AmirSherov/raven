@@ -2,7 +2,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import ActivityDay, Attempt, Mistake, TestSession, User
+from ..models import ActivityDay, Attempt, Bookmark, Mistake, TestSession, User
 from ..schemas.auth import ProfileOut, UserOut
 from ..schemas.base import ms
 
@@ -15,7 +15,7 @@ def user_out(user: User) -> dict:
         id=user.id, email=user.email, name=user.name, role=user.role,
         avatar_url=f"/media/avatars/{user.avatar}" if user.avatar else None,
         created_at=user.created_at,
-        profile=ProfileOut(goal=p.goal, exam_date=p.exam_date, region=p.region, lang=p.lang, theme=p.theme),
+        profile=ProfileOut(goal=p.goal, exam_date=p.exam_date, region=p.region, lang=p.lang, theme=p.theme, daily_goal=p.daily_goal or 20, onboarded=p.onboarded_at is not None),
     ).model_dump(by_alias=True, mode="json")
 
 
@@ -41,7 +41,8 @@ def full_state(db: Session, user: User) -> dict:
     sessions = db.scalars(
         select(TestSession).where(TestSession.user_id == user.id).order_by(TestSession.updated_at.desc()).limit(SESSION_LIMIT)
     ).unique().all()
+    bookmarks = {b.question_id: {"note": b.note, "at": ms(b.created_at)} for b in db.scalars(select(Bookmark).where(Bookmark.user_id == user.id))}
     return {
-        "user": user_out(user), "attempts": attempts, "mistakes": mistakes, "activity": activity,
+        "user": user_out(user), "attempts": attempts, "bookmarks": bookmarks, "mistakes": mistakes, "activity": activity,
         "sessions": [session_out(s) for s in sessions],
     }

@@ -5,6 +5,10 @@ import { useT } from '../../i18n';
 import { LessonRow } from './Lessons';
 import { refreshOverview } from './classesState';
 import { Err, FileChip, Loading, LinkList, fmtWhen, scheduleText, useAsync } from './shared';
+import { Icon } from '../../components/Icons';
+import { startHomework } from '../../practice';
+import { practiceLabel } from './Homework';
+import { confirmDialog } from '../../components/Modal';
 
 function Homework({ gid, a, onChanged }) {
   const t = useT();
@@ -28,7 +32,8 @@ function Homework({ gid, a, onChanged }) {
           <h3 style={{ fontSize: 17 }}>{a.title}</h3>
           <div className="muted">{t('Posted')} {fmtWhen(t, a.createdAt)}{a.dueAt ? ` · ${t('Due')} ${fmtWhen(t, a.dueAt)}` : ''}</div>
         </div>
-        {m.grade && <span className="chip gold">{m.grade}</span>}
+        {m.score && <span className="chip">{m.score.correct}/{m.score.count}</span>}
+        {m.grade && <span className="chip accent">{m.grade}</span>}
         {overdue && <span className="chip hard">{t('Overdue')}</span>}
         {soon && <span className="chip medium">{t('Due soon')}</span>}
         {m.done && !m.grade && <span className="chip easy">{t('Done')}</span>}
@@ -36,6 +41,17 @@ function Homework({ gid, a, onChanged }) {
       {open && (
         <div style={{ marginTop: 10 }}>
           {a.body && <p className="pre">{a.body}</p>}
+          {a.practice && (
+            <div className="practice-box">
+              <span className="plan-icon"><Icon.bolt /></span>
+              <div className="grow">
+                <b>{t('Practice set')}</b>
+                <div className="muted">{practiceLabel(t, a.practice)}</div>
+                {m.score && <div className="muted">{t('Your result: {a}/{b}', { a: m.score.correct, b: m.score.count })}{m.score.attempts > 1 ? ` · ${t('best of {n} tries', { n: m.score.attempts })}` : ''}</div>}
+              </div>
+              <button className="btn btn-primary btn-sm" onClick={() => startHomework(a, gid)}><Icon.play />{m.score ? t('Try again') : t('Start')}</button>
+            </div>
+          )}
           <LinkList links={a.links} />
           {a.files.length > 0 && <div className="link-list">{a.files.map((x) => <FileChip key={x.id} f={x} />)}</div>}
           {m.feedback && <div className="bubble teacher"><small>{t('Teacher’s feedback')}</small>{m.feedback}</div>}
@@ -45,7 +61,7 @@ function Homework({ gid, a, onChanged }) {
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {m.done
                 ? <><button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => mark(true)}>{t('Update note')}</button><button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => mark(false)}>{t('Mark as not done')}</button></>
-                : <button className="btn btn-gold btn-sm" disabled={busy} onClick={() => mark(true)}>{t('Mark as done')}</button>}
+                : <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => mark(true)}>{t('Mark as done')}</button>}
             </div>
           </div>
         </div>
@@ -68,12 +84,12 @@ export default function StudentClass({ id }) {
   const upcoming = g.lessons.filter((l) => l.startsAt + l.duration * 60000 >= now);
   const past = g.lessons.filter((l) => l.startsAt + l.duration * 60000 < now).reverse();
   const leave = async () => {
-    if (!window.confirm(t('Leave “{name}”?', { name: g.name }))) return;
+    if (!await confirmDialog(t('Leave “{name}”?', { name: g.name }))) return;
     try { await api.post(`/classes/${gid}/leave`); refreshOverview(true); go('classes'); } catch (e) { alert(e.message); }
   };
   return (
     <div className="page">
-      <button className="btn btn-ghost btn-sm" onClick={() => go('classes')}>← {t('My classes')}</button>
+      <button className="btn btn-plain btn-sm" style={{ paddingLeft: 0 }} onClick={() => go('classes')}>‹ {t('My classes')}</button>
       <div className={`class-hero gc-${g.color}`} style={{ marginTop: 14 }}>
         <div style={{ flex: 1, minWidth: 220 }}>
           <h1 className="title" style={{ fontSize: 32 }}>{g.name}</h1>
@@ -82,7 +98,7 @@ export default function StudentClass({ id }) {
         </div>
         <div className="class-next">
           <small>{t('Next lesson')}</small>
-          {g.nextLesson ? <><b>{fmtWhen(t, g.nextLesson.startsAt)}</b>{g.nextLesson.title && <span>{g.nextLesson.title}</span>}{g.nextLesson.meetingUrl && <a className="btn btn-gold btn-sm" href={g.nextLesson.meetingUrl} target="_blank" rel="noopener noreferrer">{t('Join lesson')}</a>}</> : <b>—</b>}
+          {g.nextLesson ? <><b>{fmtWhen(t, g.nextLesson.startsAt)}</b>{g.nextLesson.title && <span>{g.nextLesson.title}</span>}{g.nextLesson.meetingUrl && <a className="btn btn-primary btn-sm" href={g.nextLesson.meetingUrl} target="_blank" rel="noopener noreferrer">{t('Join lesson')}</a>}</> : <b>—</b>}
         </div>
       </div>
 

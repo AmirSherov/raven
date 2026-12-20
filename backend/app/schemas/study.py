@@ -77,3 +77,7 @@ class LegacyImport(CamelModel):
     mistakes: dict[str, dict[str, Any]] = Field(default_factory=dict)
     sessions: list[dict[str, Any]] = Field(default_factory=list)
     activity: list[str] = Field(default_factory=list)
+
+
+class BookmarkIn(CamelModel):
+    note: str = Field(default="", max_length=4000)

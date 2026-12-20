@@ -1,6 +1,9 @@
-// Bundled with esbuild by scripts/export-bank.js. Dumps the generated question bank + taxonomy to JSON.
+// Dumps the generated question bank + taxonomy to JSON on stdout. Run through scripts/export-bank.js.
 import { generateAll } from './generator/generate';
 import { DOMAINS, SOURCES } from '../src/data/taxonomy';
+
+// Bump whenever the generated content changes; the backend uses it to re-sync existing databases.
+export const BANK_VERSION = '2026-12-v2';
 
 const COLUMNS = ['id', 'number', 'skill', 'domain', 'section', 'difficulty', 'region', 'source', 'type', 'passage', 'prompt', 'choices', 'answer', 'explanation'];
 
@@ -11,4 +14,4 @@ const questions = generateAll().map((q) => {
   if (Object.keys(extra).length) row.extra = extra;
   return row;
 });
-process.stdout.write(JSON.stringify({ domains: DOMAINS, sources: SOURCES, questions }));
+process.stdout.write(JSON.stringify({ version: BANK_VERSION, domains: DOMAINS, sources: SOURCES, questions }));

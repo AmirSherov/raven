@@ -1,9 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useRoute, go } from './router';
 import { useStore, resolveTheme, setTheme, applyTheme, updateProfile, logout, initAuth } from './store';
+import CommandPalette from './components/CommandPalette';
+import { Modal } from './components/Modal';
+import { launch, smartQids } from './practice';
 import { useT } from './i18n';
 import { Icon } from './components/Icons';
-import Raven from './components/Raven';
 import Dashboard from './pages/Dashboard';
 import Practice from './pages/Practice';
 import TestRunner from './pages/TestRunner';
@@ -17,6 +19,13 @@ import Settings from './pages/Settings';
 import Auth from './pages/Auth';
 import Landing from './pages/Landing';
 import Admin from './pages/Admin';
+import Saved from './pages/Saved';
+import Onboarding from './pages/Onboarding';
+import StudyPlan from './pages/StudyPlan';
+import { refreshPlan, clearPlan, usePlan, tasksOn, todayIso } from './planState';
+import { estimateScore, daysUntil, streak as streakOf } from './store';
+import { percentileOf, ordinal } from './pages/Onboarding';
+import { useReminders } from './reminders';
 import Avatar from './components/Avatar';
 import { clearOverview, refreshOverview, useOverview } from './pages/classes/classesState';
 
@@ -24,24 +33,58 @@ const Classes = lazy(() => import('./pages/Classes'));
 const Tutor = lazy(() => import('./pages/tutor/Tutor'));
 
 const NAV = [
-  { id: 'dashboard', label: 'Dashboard', short: 'Home', icon: Icon.dashboard },
-  { id: 'practice', label: 'Practice Tests', short: 'Practice', icon: Icon.practice },
-  { id: 'classes', label: 'Classes', short: 'Classes', icon: Icon.users, badge: 'homework' },
-  { id: 'progress', label: 'In Progress', icon: Icon.progress, badge: 'progress' },
-  { id: 'bank', label: 'Question Bank', short: 'Bank', icon: Icon.bank },
-  { id: 'mistakes', label: 'Mistakes', icon: Icon.mistakes, badge: 'mistakes' },
-  { id: 'analytics', label: 'Strengths & Weaknesses', icon: Icon.analytics },
-  { id: 'tutor', label: 'AI Tutor', short: 'Tutor', icon: Icon.tutor },
-  { id: 'settings', label: 'Settings', icon: Icon.settings },
-  { id: 'admin', label: 'Admin', icon: Icon.admin, admin: true },
+  { id: 'dashboard', label: 'Dashboard', short: 'Home', icon: Icon.home, section: 'Home' },
+  { id: 'plan', label: 'Study Plan', short: 'Plan', icon: Icon.plan, badge: 'plan', section: 'Home' },
+  { id: 'analytics', label: 'Analytics', icon: Icon.analytics, section: 'Home' },
+  { id: 'practice', label: 'Practice Tests', short: 'Practice', icon: Icon.practice, section: 'Explore', group: 'Learn and practice' },
+  { id: 'bank', label: 'Question Bank', short: 'Bank', icon: Icon.bank, section: 'Explore', group: 'Learn and practice' },
+  { id: 'tutor', label: 'AI Tutor', short: 'Tutor', icon: Icon.tutor, section: 'Explore', group: 'Learn and practice' },
+  { id: 'progress', label: 'History', icon: Icon.history, badge: 'progress', section: 'Explore', group: 'Review and progress' },
+  { id: 'mistakes', label: 'Mistakes', icon: Icon.mistakes, badge: 'mistakes', section: 'Explore', group: 'Review and progress' },
+  { id: 'saved', label: 'Saved questions', short: 'Saved', icon: Icon.bookmark, section: 'Explore', group: 'Review and progress' },
+  { id: 'classes', label: 'Classes', short: 'Classes', icon: Icon.users, badge: 'homework', section: 'Classroom' },
+  { id: 'admin', label: 'Admin', icon: Icon.admin, admin: true, section: 'Classroom' },
+  { id: 'settings', label: 'Settings', icon: Icon.settings, section: 'Account', hidden: true },
 ];
+const GROUP_ICON = { 'Learn and practice': Icon.target, 'Review and progress': Icon.analytics };
 // Phone tab bar: four main destinations + "More".
-const TABS = ['dashboard', 'classes', 'practice', 'bank'];
+const TABS = ['dashboard', 'plan', 'practice', 'bank'];
+const OPEN_KEY = 'raven-nav-open';
+
+// Sidebar score card: live estimate, percentile and the countdown — always visible, like a status bar.
+function ScoreMini({ collapsed, onToggle }) {
+  const t = useT();
+  const attempts = useStore((s) => s.attempts);
+  const sessions = useStore((s) => s.sessions);
+  const profile = useStore((s) => s.profile);
+  const est = estimateScore(attempts, sessions);
+  const days = daysUntil(profile.examDate);
+  return (
+    <div className="score-mini">
+      <button className="score-mini-head" onClick={onToggle} aria-expanded={!collapsed}>
+        <span className="eyebrow" style={{ margin: 0 }}>{t('Score estimate')}</span>
+        <Icon.chevron style={{ width: 14, transform: collapsed ? 'rotate(90deg)' : 'rotate(-90deg)', transition: 'transform .2s var(--ease-out)' }} />
+      </button>
+      {est ? (
+        <button className="score-mini-body" onClick={() => go('analytics')}>
+          <div className="score-mini-total"><b className="tnum">{est.total}</b><span className="muted">{t('Range {a}–{b}', { a: est.low, b: est.high })}</span></div>
+          <div className="score-mini-pct"><b className="tnum">{ordinal(t, percentileOf(est.total))}</b><small>{t('percentile')}</small></div>
+          {!collapsed && <div className="score-mini-split"><div><small>R&amp;W</small><b className="tnum">{est.rw ?? '—'}</b></div><div><small>{t('Math')}</small><b className="tnum">{est.math ?? '—'}</b></div></div>}
+        </button>
+      ) : (
+        <button className="score-mini-body" onClick={() => go('onboarding')}>
+          <div className="muted" style={{ fontSize: 13 }}>{t('Take the 20-question diagnostic to see your estimate.')}</div>
+        </button>
+      )}
+      <div className="score-mini-foot"><Icon.calendar /><span><b className="tnum">{days}</b> {t('days until your SAT')}</span><span className="muted">{t.date(profile.examDate + 'T00:00:00', { month: 'short', day: 'numeric' })}</span></div>
+    </div>
+  );
+}
 
 function BrandMark() {
   return (
     <div className="brand-mark">
-      <svg width="22" height="22" viewBox="0 0 64 64"><path d="M10 42c7-2 11-9 15-15 3-5 8-9 14-9 3 0 5 1 7 3l6 1-6 3c0 9-6 17-16 19l-4 7-2-6c-5 0-9-1-14-3z" fill="#d4af37" /></svg>
+      <svg width="20" height="20" viewBox="0 0 64 64"><path d="M10 42c7-2 11-9 15-15 3-5 8-9 14-9 3 0 5 1 7 3l6 1-6 3c0 9-6 17-16 19l-4 7-2-6c-5 0-9-1-14-3z" fill="currentColor" /></svg>
     </div>
   );
 }
@@ -130,7 +173,7 @@ export default function App() {
         <BrandMark />
         <h3 style={{ margin: 0 }}>{t('Cannot reach the server')}</h3>
         <p className="muted" style={{ margin: 0 }}>{t('Check your connection and try again.')}</p>
-        <button className="btn btn-gold" onClick={() => initAuth()}>{t('Try again')}</button>
+        <button className="btn btn-primary" onClick={() => initAuth()}>{t('Try again')}</button>
       </div>
     );
   }
@@ -149,7 +192,18 @@ function Shell() {
   const inProgress = useStore((s) => s.sessions.filter((x) => x.status === 'in_progress' && x.config.mode !== 'retry').length);
   const mistakes = useStore((s) => Object.keys(s.mistakes).length);
   const overview = useOverview();
-  const badges = { progress: inProgress, mistakes, homework: user.role === 'student' ? overview?.openHomework || 0 : 0 };
+  const plan = usePlan();
+  const planData = plan.data;
+  const planToday = tasksOn(planData, todayIso()).filter((x) => x.status === 'todo').length;
+  const badges = { progress: inProgress, mistakes, homework: user.role === 'student' ? overview?.openHomework || 0 : 0, plan: planToday };
+  const [palette, setPalette] = useState(false);
+  useEffect(() => {
+    const on = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((v) => !v); }
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
   useEffect(() => {
     if (user.role !== 'student') return undefined;
     refreshOverview(true);
@@ -160,14 +214,36 @@ function Shell() {
   }, [user.id, user.role]);
   const [more, setMore] = useState(false);
   const t = useT();
+  useReminders(plan.data, t);
+  useEffect(() => { refreshPlan(true); return () => clearPlan(); }, [user.id]);
+  const cur = useStore((s) => streakOf(s.activity));
+  const [openGroups, setOpenGroups] = useState(() => { try { return JSON.parse(localStorage.getItem(OPEN_KEY)) || {}; } catch { return {}; } });
+  // openGroups[key] === true means collapsed.
+  const toggleGroup = (k) => setOpenGroups((o) => { const n = { ...o, [k]: !o[k] }; try { localStorage.setItem(OPEN_KEY, JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const lang = profile.lang || 'en';
-  useEffect(() => { setMore(false); }, [route.name]);
+  useEffect(() => { setMore(false); setPalette(false); }, [route.name]);
 
+  // New students go through the first-run setup before anything else.
+  if (user.role === 'student' && profile.onboarded === false && route.name !== 'test') return <Onboarding />;
+  if (route.name === 'onboarding') return <Onboarding />;
   // Full-screen test views (Bluebook-like, no navigation chrome)
   if (route.name === 'test') return <TestRunner id={route.param} />;
   if (route.name === 'retry') return <SecondChance id={route.param} />;
 
+  const navItemsAll = NAV.filter((n) => !n.admin || user.role === 'admin');
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const commands = [
+    ...navItemsAll.map((n) => ({ id: 'go-' + n.id, group: t('Go to'), label: t(n.label), icon: n.icon, run: () => go(n.id) })),
+    { id: 'smart', group: t('Actions'), label: t('Smart drill · 10 questions'), hint: t('weakest skills'), icon: Icon.bolt, keywords: 'practice drill adaptive', run: () => { if (!launch(t('Smart drill'), smartQids(10), { mode: 'smart' })) go('practice'); } },
+    { id: 'full', group: t('Actions'), label: t('Start a full practice test'), icon: Icon.practice, run: () => go('practice') },
+    { id: 'mist', group: t('Actions'), label: t('Review mistakes'), icon: Icon.refresh, run: () => go('mistakes') },
+    { id: 'theme', group: t('Actions'), label: t(theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'), icon: theme === 'dark' ? Icon.sun : Icon.moon, run: () => setTheme(theme === 'dark' ? 'light' : 'dark') },
+    { id: 'lang', group: t('Actions'), label: lang === 'ru' ? 'Switch to English' : 'Переключить на русский', icon: Icon.send, run: () => updateProfile({ lang: lang === 'ru' ? 'en' : 'ru' }) },
+    { id: 'out', group: t('Actions'), label: t('Sign out'), icon: Icon.logout, run: logout },
+  ];
+
   const pages = {
+    saved: <Saved />, plan: <StudyPlan />,
     dashboard: <Dashboard />, practice: <Practice />, progress: <InProgress />, bank: <QuestionBank />,
     mistakes: <Mistakes />, analytics: <Analytics />, tutor: <Tutor id={route.param} query={route.query} />, settings: <Settings />,
     classes: <Classes id={route.param} />,
@@ -175,8 +251,25 @@ function Shell() {
     admin: user.role === 'admin' ? <Admin /> : <Dashboard />,
   };
   const isActive = (id) => route.name === id || (route.name === 'results' && id === 'practice');
-  const navItems = NAV.filter((n) => !n.admin || user.role === 'admin');
-  const moreItems = navItems.filter((n) => !TABS.includes(n.id));
+  const navItems = NAV.filter((n) => (!n.admin || user.role === 'admin') && !n.hidden);
+  const sections = [];
+  for (const n of navItems) {
+    let sec = sections.find((x) => x[0] === n.section);
+    if (!sec) { sec = [n.section, []]; sections.push(sec); }
+    if (n.group) {
+      let g = sec[1].find((x) => x.group === n.group);
+      if (!g) { g = { group: n.group, items: [] }; sec[1].push(g); }
+      g.items.push(n);
+    } else sec[1].push(n);
+  }
+  const navBtn = (n) => (
+    <button key={n.id} className={`nav-btn ${isActive(n.id) ? 'active' : ''}`} onClick={() => go(n.id)} title={t(n.label)} aria-current={isActive(n.id) ? 'page' : undefined}>
+      <n.icon />
+      <span className="nav-label">{t(n.label)}</span>
+      {n.badge && badges[n.badge] > 0 && <span className="nav-badge">{badges[n.badge]}</span>}
+    </button>
+  );
+  const moreItems = [...navItems.filter((n) => !TABS.includes(n.id)), NAV.find((n) => n.id === 'settings')];
   const moreBadge = moreItems.reduce((a, n) => a + (n.badge ? badges[n.badge] : 0), 0);
 
   return (
@@ -186,33 +279,55 @@ function Shell() {
           <BrandMark />
           <div className="brand-name">Raven <span>SAT</span></div>
         </div>
-        {navItems.map((n) => (
-          <button key={n.id} className={`nav-btn ${isActive(n.id) ? 'active' : ''}`} onClick={() => go(n.id)} title={t(n.label)} aria-current={isActive(n.id) ? 'page' : undefined}>
-            <n.icon />
-            <span className="nav-label">{t(n.label)}</span>
-            {n.badge && badges[n.badge] > 0 && <span className="nav-badge">{badges[n.badge]}</span>}
-          </button>
-        ))}
+        <button className="nav-search" onClick={() => setPalette(true)} title={t('Quick actions')} aria-label={t('Quick actions')}>
+          <Icon.search /><span className="lbl">{t('Search')}</span><span className="kbd">{isMac ? '⌘K' : 'Ctrl K'}</span>
+        </button>
+        <div className="sidebar-scroll">
+          {user.role === 'student' && <ScoreMini collapsed={!!openGroups.score} onToggle={() => toggleGroup('score')} />}
+          {sections.map(([section, items]) => (
+            <div key={section}>
+              <div className="nav-section">{t(section)}</div>
+              {items.map((it) => it.group ? (
+                <div key={it.group} className="nav-group">
+                  <button className={`nav-btn nav-group-btn ${it.items.some((n) => isActive(n.id)) ? 'has-active' : ''}`} aria-expanded={!openGroups[it.group]} onClick={() => toggleGroup(it.group)}>
+                    {(() => { const G = GROUP_ICON[it.group] || Icon.more; return <G />; })()}
+                    <span className="nav-label">{t(it.group)}</span>
+                    {it.items.reduce((a2, n) => a2 + (n.badge ? badges[n.badge] || 0 : 0), 0) > 0 && openGroups[it.group] && <span className="nav-badge">{it.items.reduce((a2, n) => a2 + (n.badge ? badges[n.badge] || 0 : 0), 0)}</span>}
+                    <Icon.chevron className="nav-caret" style={{ transform: openGroups[it.group] ? 'rotate(90deg)' : 'rotate(-90deg)' }} />
+                  </button>
+                  {!openGroups[it.group] && <div className="nav-sub">{it.items.map(navBtn)}</div>}
+                </div>
+              ) : navBtn(it))}
+            </div>
+          ))}
+        </div>
         <div className="sidebar-foot">
+          {user.role === 'student' && (
+            <button className={`streak-pill ${cur ? 'on' : ''}`} onClick={() => go('analytics')}>
+              <Icon.fire /><b>{t('{n}-day streak', { n: cur })}</b><span className="muted">{cur ? t('keep it going') : t('start today')}</span>
+            </button>
+          )}
+          <div className="foot-row">
+            <button className="foot-btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Icon.sun /> : <Icon.moon />}{t('Theme')}</button>
+            <button className="foot-btn" onClick={() => updateProfile({ lang: lang === 'ru' ? 'en' : 'ru' })}>{lang === 'ru' ? 'EN' : 'RU'}</button>
+            <button className={`foot-btn ${route.name === 'settings' ? 'active' : ''}`} onClick={() => go('settings')}><Icon.settings />{t('Settings')}</button>
+          </div>
           <UserChip user={user} onNavigate={() => go('settings')} />
-          <ThemeSwitch theme={theme} />
-          <LangSwitch lang={lang} />
           <ThemeIconButton theme={theme} />
           <LangIconButton lang={lang} />
-          <div className="foot-note">{t('Digital SAT · Reading & Writing · Math')}</div>
         </div>
       </aside>
 
       <header className="mobile-top">
         <div className="brand"><BrandMark /><div className="brand-name">Raven <span>SAT</span></div></div>
         <div className="spacer" />
+        <button className="icon-btn" onClick={() => setPalette(true)} aria-label={t('Quick actions')}><Icon.search /></button>
         <LangIconButton lang={lang} />
         <ThemeIconButton theme={theme} />
         <button className="icon-btn" onClick={() => go('settings')} aria-label={t('Settings')} style={{ padding: 0, overflow: 'hidden' }}><Avatar user={user} size={40} /></button>
       </header>
 
       <main className="main">
-        {route.name !== 'tutor' && <Raven />}
         <Suspense fallback={<div className="page"><div className="spinner" /></div>}>{pages[route.name] || <Dashboard />}</Suspense>
       </main>
 
@@ -231,24 +346,22 @@ function Shell() {
         </button>
       </nav>
 
-      {more && (
-        <div className="sheet" onClick={() => setMore(false)}>
-          <div className="sheet-panel" role="dialog" aria-label={t('More')} onClick={(e) => e.stopPropagation()}>
-            <div className="sheet-grip" />
-            {moreItems.map((n) => (
-              <button key={n.id} className={`nav-btn ${isActive(n.id) ? 'active' : ''}`} onClick={() => go(n.id)}>
-                <n.icon />
-                <span>{t(n.label)}</span>
-                {n.badge && badges[n.badge] > 0 && <span className="nav-badge">{badges[n.badge]}</span>}
-              </button>
-            ))}
-            <ThemeSwitch theme={theme} />
-            <LangSwitch lang={lang} />
-            <button className="nav-btn" onClick={logout}><Icon.logout /><span>{t('Sign out')}</span></button>
-          </div>
+      <Modal open={more} onClose={() => setMore(false)} variant="sheet" label={t('More')}>
+        <div className="more-sheet">
+          {moreItems.map((n) => (
+            <button key={n.id} className={`nav-btn ${isActive(n.id) ? 'active' : ''}`} onClick={() => go(n.id)}>
+              <n.icon />
+              <span>{t(n.label)}</span>
+              {n.badge && badges[n.badge] > 0 && <span className="nav-badge">{badges[n.badge]}</span>}
+            </button>
+          ))}
+          <ThemeSwitch theme={theme} />
+          <LangSwitch lang={lang} />
+          <button className="nav-btn" onClick={logout}><Icon.logout /><span>{t('Sign out')}</span></button>
         </div>
-      )}
+      </Modal>
       <SyncPill />
+      <CommandPalette open={palette} onClose={() => setPalette(false)} items={commands} />
     </div>
   );
 }

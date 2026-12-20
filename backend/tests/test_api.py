@@ -36,7 +36,7 @@ def test_profile_and_password(client):
     r = client.patch("/api/me", headers=h, json={"name": "  Pro   File ", "goal": 1450, "examDate": "2027-03-14", "lang": "ru", "theme": "dark", "region": "Asia"})
     assert r.status_code == 200, r.text
     p = r.json()
-    assert p["name"] == "Pro File" and p["profile"] == {"goal": 1450, "examDate": "2027-03-14", "region": "Asia", "lang": "ru", "theme": "dark"}
+    assert p["name"] == "Pro File" and p["profile"] == {"goal": 1450, "examDate": "2027-03-14", "region": "Asia", "lang": "ru", "theme": "dark", "dailyGoal": 20, "onboarded": False}
     assert client.patch("/api/me", headers=h, json={"goal": 5000}).status_code == 422
     assert client.patch("/api/me", headers=h, json={"theme": None}).json()["profile"]["theme"] is None
 

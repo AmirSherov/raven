@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import { useT } from '../../i18n';
 import { Icon } from '../../components/Icons';
+import { Modal as UiModal } from '../../components/Modal';
 
 export const COLORS = ['gold', 'blue', 'green', 'violet', 'rose', 'orange', 'teal', 'slate'];
 
@@ -44,20 +45,9 @@ export function useAsync(load, deps) {
 
 export const useDebounced = (v, ms = 250) => { const [d, setD] = useState(v); useEffect(() => { const id = setTimeout(() => setD(v), ms); return () => clearTimeout(id); }, [v, ms]); return d; };
 
-export function Modal({ title, onClose, children, wide }) {
-  useEffect(() => {
-    const on = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', on);
-    return () => window.removeEventListener('keydown', on);
-  }, [onClose]);
-  return (
-    <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal" role="dialog" aria-label={title} style={wide ? { width: 'min(760px, 100%)' } : undefined}>
-        <h3 style={{ marginTop: 0, fontFamily: 'var(--font-display)', fontSize: 22 }}>{title}</h3>
-        {children}
-      </div>
-    </div>
-  );
+// Thin adapter over the app-wide dialog (components/Modal) so classroom forms keep their simple API.
+export function Modal({ title, onClose, children, wide, footer }) {
+  return <UiModal title={title} onClose={onClose} size={wide ? 'lg' : 'md'} footer={footer}>{children}</UiModal>;
 }
 
 export const Field = ({ label, children, hint }) => (

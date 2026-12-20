@@ -12,6 +12,8 @@ class ProfileOut(CamelModel):
     region: str
     lang: str
     theme: str | None
+    daily_goal: int = 20
+    onboarded: bool = True
 
 
 class UserOut(CamelModel):
@@ -74,3 +76,5 @@ class ProfileUpdate(CamelModel):
     region: Literal["US", "Asia", "all"] | None = None
     lang: Literal["en", "ru"] | None = None
     theme: Literal["light", "dark"] | None = None
+    daily_goal: int | None = Field(default=None, ge=5, le=200)
+    onboarded: bool | None = None

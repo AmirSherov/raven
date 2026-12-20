@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     nvidia_text_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
     tutor_timeout_s: float = 25.0
 
+    # Desmos graphing calculator in tests. The default is Desmos' public demo key, fine for development;
+    # request a free production key at https://www.desmos.com/api and set DESMOS_API_KEY.
+    desmos_api_key: str = "10c87f61c9274c6287cd8217a7c5d323"
+
     @property
     def db_url(self) -> str:
         return self.database_url or f"sqlite:///{(self.data_dir / 'raven.db').as_posix()}"

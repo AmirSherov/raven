@@ -1,5 +1,6 @@
 import re
 from datetime import datetime
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import EmailStr, Field, field_validator
@@ -148,12 +149,25 @@ class GenerateLessons(CamelModel):
     weeks: int = Field(default=4, ge=1, le=12)
 
 
+class PracticeSpec(CamelModel):
+    """An in-app question set attached to homework. Give explicit qids, or filters for the server to pick from."""
+
+    section: Literal["rw", "math", "all"] = "all"
+    domain: str | None = Field(default=None, max_length=32)
+    skill: str | None = Field(default=None, max_length=32)
+    difficulty: Literal["easy", "medium", "hard", "all"] = "all"
+    count: int = Field(default=10, ge=1, le=100)
+    minutes: int | None = Field(default=None, ge=1, le=240)
+    qids: list[str] | None = Field(default=None, max_length=100)
+
+
 class AssignmentIn(CamelModel):
     title: str = Field(min_length=1, max_length=160)
     body: str = Field(default="", max_length=12000)
     links: list[Link] = Field(default_factory=list, max_length=20)
     due_at: datetime | None = None
     lesson_id: int | None = None
+    practice: PracticeSpec | None = None
 
 
 class AssignmentPatch(CamelModel):
@@ -162,6 +176,7 @@ class AssignmentPatch(CamelModel):
     links: list[Link] | None = Field(default=None, max_length=20)
     due_at: datetime | None = None
     lesson_id: int | None = None
+    practice: PracticeSpec | None = None
 
 
 class MyProgressIn(CamelModel):

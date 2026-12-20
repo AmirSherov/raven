@@ -4,15 +4,17 @@ import { skillIndex } from '../data/taxonomy';
 import { go } from '../router';
 import { useT } from '../i18n';
 
-export function startSecondChance(qids, prev, title) {
-  const id = createSession({ mode: 'retry', title, prev }, qids);
+export function startSecondChance(qids, prev, title, extra = {}) {
+  const id = createSession({ mode: 'retry', title, prev, ...extra }, qids);
   go('retry/' + id);
 }
 
 export default function Results({ id }) {
   const t = useT();
   const session = useStore((s) => s.sessions.find((x) => x.id === id));
-  if (!session || !session.score) return <div className="page"><div className="empty"><h3>{t('Results not found')}</h3><button className="btn btn-gold" onClick={() => go('practice')}>{t('Back to practice')}</button></div></div>;
+  const onboarded = useStore((s) => s.profile.onboarded);
+  if (session?.config?.mode === 'diagnostic' && !onboarded) { go('onboarding'); return null; }
+  if (!session || !session.score) return <div className="page"><div className="empty"><h3>{t('Results not found')}</h3><button className="btn btn-primary" onClick={() => go('practice')}>{t('Back to practice')}</button></div></div>;
   const { score } = session;
   const rows = session.qids.map((qid, i) => {
     const q = getQuestion(qid);
@@ -32,9 +34,9 @@ export default function Results({ id }) {
       </div>
 
       <div className="grid g4">
-        <div className="card gold">
+        <div className="card accent">
           <div className="stat-label">{t('Estimated total')}</div>
-          <div className="stat-value gold-text">{score.total}</div>
+          <div className="stat-value accent-text">{score.total}</div>
           <div className="stat-foot">{t('400–1600 scale')}</div>
         </div>
         <div className="card">
@@ -55,12 +57,12 @@ export default function Results({ id }) {
       </div>
 
       {wrong.length > 0 && (
-        <div className="card gold" style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
+        <div className="card accent" style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
           <div style={{ flex: 1, minWidth: 220 }}>
             <h3>{t('Second chance: {n} {m}', { n: wrong.length, m: t.n(wrong.length, 'mistake') })}</h3>
             <div className="muted">{t('Correct answers stay hidden. Try each one again, check your work, and then read the explanations.')}</div>
           </div>
-          <button className="btn btn-gold" onClick={() => startSecondChance(wrong.map((r) => r.q.id), Object.fromEntries(wrong.map((r) => [r.q.id, r.resp ?? null])), `${t('Second chance')} · ${session.config.title}`)}>{t('Start mini test')}</button>
+          <button className="btn btn-primary" onClick={() => startSecondChance(wrong.map((r) => r.q.id), Object.fromEntries(wrong.map((r) => [r.q.id, r.resp ?? null])), `${t('Second chance')} · ${session.config.title}`)}>{t('Start mini test')}</button>
         </div>
       )}
 

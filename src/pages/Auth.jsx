@@ -32,7 +32,7 @@ export default function Auth({ initialMode = 'login' }) {
   return (
     <div className="auth">
       <div className="auth-art" style={{ backgroundImage: `linear-gradient(180deg, rgba(0,0,0,0.15), rgba(0,0,0,0.78)), url(${photo})` }}>
-        <button type="button" className="brand auth-home" onClick={() => go('')} aria-label={t('Back to home')}><div className="brand-mark"><svg width="22" height="22" viewBox="0 0 64 64"><path d="M10 42c7-2 11-9 15-15 3-5 8-9 14-9 3 0 5 1 7 3l6 1-6 3c0 9-6 17-16 19l-4 7-2-6c-5 0-9-1-14-3z" fill="#d4af37" /></svg></div><div className="brand-name" style={{ color: '#fff' }}>Raven <span>SAT</span></div></button>
+        <button type="button" className="brand auth-home" onClick={() => go('')} aria-label={t('Back to home')}><div className="brand-mark"><svg width="22" height="22" viewBox="0 0 64 64"><path d="M10 42c7-2 11-9 15-15 3-5 8-9 14-9 3 0 5 1 7 3l6 1-6 3c0 9-6 17-16 19l-4 7-2-6c-5 0-9-1-14-3z" fill="currentColor" /></svg></div><div className="brand-name" style={{ color: '#fff' }}>Raven <span>SAT</span></div></button>
         <div>
           <h2>{t('Practice like it\'s test day.')}</h2>
           <p>{t('Full-length digital SAT tests, a question bank, mistake tracking and an AI tutor. Your progress is saved to your account.')}</p>
@@ -61,7 +61,7 @@ export default function Auth({ initialMode = 'login' }) {
             {signup && <span className="muted">{t('At least 8 characters.')}</span>}
           </div>
           {error && <div className="form-error" role="alert">{error}</div>}
-          <button className="btn btn-gold btn-lg" style={{ width: '100%' }} disabled={busy || !email || !password || (signup && !name.trim())}>
+          <button className="btn btn-primary btn-lg" style={{ width: '100%' }} disabled={busy || !email || !password || (signup && !name.trim())}>
             {busy ? t('Please wait…') : signup ? t('Create account') : t('Sign in')}
           </button>
           <div className="auth-switch">
