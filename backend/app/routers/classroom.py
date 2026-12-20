@@ -9,14 +9,16 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db, utcnow
 from ..deps import current_user, staff_user
-from ..models import Assignment, AssignmentFile, AssignmentProgress, Group, GroupMember, Lesson, StudentProfile, User
+from ..models import Attendance, Assignment, AssignmentFile, AssignmentProgress, Group, GroupMember, HomeworkAttempt, Lesson, StudentProfile, User
 from ..schemas.base import ms
 from ..schemas.classroom import (
-    AddMember, AssignmentIn, AssignmentPatch, FeedbackIn, GenerateLessons, GroupIn, GroupPatch, JoinIn, LessonIn, LessonPatch,
+    AddMember, AttendanceIn, AssignmentIn, AssignmentPatch, FeedbackIn, GenerateLessons, GroupIn, GroupPatch, JoinIn, LessonIn, LessonPatch,
     MyProgressIn, NewStudent,
 )
 from ..security import hash_password
 from ..services import classroom as svc
+from ..services import homework as hw
+from ..services import attendance as att
 from ..services.serialize import user_out
 
 teacher = APIRouter(prefix="/api/groups", tags=["groups"])
@@ -40,7 +42,7 @@ def list_groups(archived: bool = False, user: User = Depends(staff_user), db: Se
     # submissions waiting for the teacher's feedback
     review = dict(db.execute(
         select(Assignment.group_id, func.count()).join(AssignmentProgress, AssignmentProgress.assignment_id == Assignment.id)
-        .where(Assignment.group_id.in_(ids), AssignmentProgress.done_at.isnot(None), AssignmentProgress.feedback == "").group_by(Assignment.group_id)
+        .where(Assignment.group_id.in_(ids), AssignmentProgress.done_at.isnot(None), AssignmentProgress.feedback == "", AssignmentProgress.grade.is_(None)).group_by(Assignment.group_id)
     ).all()) if ids else {}
     out = []
     for g in groups:
@@ -89,22 +91,28 @@ def group_detail(gid: int, user: User = Depends(staff_user), db: Session = Depen
     lessons = db.scalars(select(Lesson).where(Lesson.group_id == gid, Lesson.starts_at >= now - timedelta(days=60)).order_by(Lesson.starts_at)).all()
     assignments = db.scalars(select(Assignment).where(Assignment.group_id == gid).order_by(Assignment.created_at.desc())).all()
     n = len(members)
-    done = dict(db.execute(
-        select(AssignmentProgress.assignment_id, func.count()).where(AssignmentProgress.assignment_id.in_([a.id for a in assignments]), AssignmentProgress.done_at.isnot(None),
-        AssignmentProgress.user_id.in_(select(GroupMember.user_id).where(GroupMember.group_id == gid))).group_by(AssignmentProgress.assignment_id)
-    ).all()) if assignments else {}
-    unreviewed = dict(db.execute(
-        select(AssignmentProgress.assignment_id, func.count()).where(AssignmentProgress.assignment_id.in_([a.id for a in assignments]), AssignmentProgress.done_at.isnot(None), AssignmentProgress.feedback == "")
-        .group_by(AssignmentProgress.assignment_id)
-    ).all()) if assignments else {}
+    uids = [u.id for u, _ in members]
+    prog: dict[int, list[AssignmentProgress]] = {}
+    for p in db.scalars(select(AssignmentProgress).where(AssignmentProgress.assignment_id.in_([a.id for a in assignments] or [-1]), AssignmentProgress.user_id.in_(uids or [-1]))):
+        prog.setdefault(p.assignment_id, []).append(p)
     teacher_user = db.get(User, g.teacher_id)
     out = svc.group_out(g, teacher=teacher_user, members=n, next_lesson=svc.next_lessons(db, [gid]).get(gid), staff=True)
     out["members"] = [{**_person(u), "joinedAt": ms(j), "stats": stats[u.id]} for u, j in members]
-    out["lessons"] = [svc.lesson_out(l) for l in lessons]
+    counts = att.lesson_counts(db, [l.id for l in lessons], uids)
+    out["lessons"] = [{**svc.lesson_out(l), "attendance": counts.get(l.id)} for l in lessons]
+    held = [l.id for l in att.held_lessons(db, gid)]
+    out["unmarkedLessons"] = sum(1 for c in att.lesson_counts(db, held, uids).values() if not c["marked"]) if uids else 0
     out["assignments"] = []
     for a in assignments:
-        o = svc.assignment_out(a, counts=(done.get(a.id, 0), n))
-        o["toReview"] = unreviewed.get(a.id, 0)
+        who = set(hw.assignees(a, uids))
+        ps = [p for p in prog.get(a.id, []) if p.user_id in who]
+        done_ps = [p for p in ps if p.done_at]
+        o = svc.assignment_out(a, counts=(len(done_ps), len(who)))
+        o["toReview"] = sum(1 for p in done_ps if not p.feedback and not p.grade)
+        o["late"] = sum(1 for p in done_ps if a.due_at and p.done_at > a.due_at)
+        scores = [hw.pct(p.score.get("correct"), p.score.get("count")) for p in ps if p.score and p.score.get("count")]
+        o["avgPct"] = round(sum(scores) / len(scores)) if scores else None
+        o["submitted"] = len(scores)
         out["assignments"].append(o)
     return out
 
@@ -192,6 +200,8 @@ def remove_member(gid: int, uid: int, user: User = Depends(staff_user), db: Sess
     if not db.execute(delete(GroupMember).where(GroupMember.group_id == gid, GroupMember.user_id == uid)).rowcount:
         raise HTTPException(404, "Not a member")
     db.execute(delete(AssignmentProgress).where(AssignmentProgress.user_id == uid, AssignmentProgress.assignment_id.in_(select(Assignment.id).where(Assignment.group_id == gid))))
+    db.execute(delete(HomeworkAttempt).where(HomeworkAttempt.user_id == uid, HomeworkAttempt.assignment_id.in_(select(Assignment.id).where(Assignment.group_id == gid))))
+    db.execute(delete(Attendance).where(Attendance.user_id == uid, Attendance.lesson_id.in_(select(Lesson.id).where(Lesson.group_id == gid))))
     db.commit()
     return Response(status_code=204)
 
@@ -250,6 +260,42 @@ def update_lesson(gid: int, lid: int, body: LessonPatch, user: User = Depends(st
     return svc.lesson_out(l)
 
 
+@teacher.get("/{gid}/attendance")
+def attendance_register(gid: int, user: User = Depends(staff_user), db: Session = Depends(get_db)):
+    """Students × held lessons: who came, who was late or absent, with totals."""
+    return att.register(db, svc.group_for_staff(db, gid, user))
+
+
+@teacher.get("/{gid}/lessons/{lid}/attendance")
+def lesson_attendance(gid: int, lid: int, user: User = Depends(staff_user), db: Session = Depends(get_db)):
+    g = svc.group_for_staff(db, gid, user)
+    return att.lesson_sheet(db, g, _lesson(db, gid, lid))
+
+
+@teacher.put("/{gid}/lessons/{lid}/attendance")
+def mark_attendance(gid: int, lid: int, body: AttendanceIn, user: User = Depends(staff_user), db: Session = Depends(get_db)):
+    """Set (or clear, with status null) the attendance of one or many students for a lesson."""
+    g = svc.group_for_staff(db, gid, user)
+    l = _lesson(db, gid, lid)
+    if l.is_cancelled:
+        raise HTTPException(400, "This lesson is cancelled")
+    members = set(hw.member_ids(db, gid))
+    for m in body.marks:
+        if m.user_id not in members:
+            raise HTTPException(404, "Not a member")
+        row = db.get(Attendance, (l.id, m.user_id))
+        if m.status is None:
+            if row:
+                db.delete(row)
+            continue
+        if not row:
+            row = Attendance(lesson_id=l.id, user_id=m.user_id)
+            db.add(row)
+        row.status, row.note = m.status, m.note.strip()
+    db.commit()
+    return att.lesson_sheet(db, g, l)
+
+
 @teacher.delete("/{gid}/lessons/{lid}", status_code=204)
 def delete_lesson(gid: int, lid: int, user: User = Depends(staff_user), db: Session = Depends(get_db)):
     svc.group_for_staff(db, gid, user)
@@ -264,6 +310,16 @@ def _check_lesson(db: Session, gid: int, lesson_id: int | None) -> None:
         _lesson(db, gid, lesson_id)
 
 
+def _clean_assignees(db: Session, gid: int, ids: list[int] | None) -> list[int] | None:
+    if not ids:
+        return None
+    members = set(hw.member_ids(db, gid))
+    out = list(dict.fromkeys(i for i in ids if i in members))
+    if not out:
+        raise HTTPException(422, "Choose at least one student from this group")
+    return out
+
+
 @teacher.post("/{gid}/assignments", status_code=201)
 def create_assignment(gid: int, body: AssignmentIn, user: User = Depends(staff_user), db: Session = Depends(get_db)):
     g = svc.group_for_staff(db, gid, user)
@@ -271,11 +327,11 @@ def create_assignment(gid: int, body: AssignmentIn, user: User = Depends(staff_u
     a = Assignment(
         group_id=g.id, lesson_id=body.lesson_id, title=body.title.strip(), body=body.body, links=[l.model_dump() for l in body.links], due_at=body.due_at,
         practice=svc.build_practice(db, body.practice) if body.practice else None,
+        assignee_ids=_clean_assignees(db, gid, body.assignee_ids), max_attempts=body.max_attempts, show_answers=body.show_answers,
     )
     db.add(a)
     db.commit()
-    n = db.scalar(select(func.count()).select_from(GroupMember).where(GroupMember.group_id == gid)) or 0
-    return svc.assignment_out(a, counts=(0, n))
+    return svc.assignment_out(a, counts=(0, len(hw.assignees(a, hw.member_ids(db, gid)))))
 
 
 @teacher.patch("/{gid}/assignments/{aid}")
@@ -296,6 +352,12 @@ def update_assignment(gid: int, aid: int, body: AssignmentPatch, user: User = De
         a.lesson_id = body.lesson_id
     if "practice" in sent:
         a.practice = svc.build_practice(db, body.practice) if body.practice else None
+    if "assignee_ids" in sent:
+        a.assignee_ids = _clean_assignees(db, gid, body.assignee_ids)
+    if "max_attempts" in sent:
+        a.max_attempts = body.max_attempts
+    if "show_answers" in sent and body.show_answers:
+        a.show_answers = body.show_answers
     db.commit()
     return svc.assignment_out(a, counts=(0, 0))
 
@@ -349,7 +411,7 @@ def assignment_progress(gid: int, aid: int, user: User = Depends(staff_user), db
         .outerjoin(AssignmentProgress, and_(AssignmentProgress.user_id == User.id, AssignmentProgress.assignment_id == a.id))
         .where(GroupMember.group_id == gid).order_by(func.lower(User.name))
     ).unique().all()
-    return [{**_person(u), **svc.progress_out(p)} for u, p in rows]
+    return [{**_person(u), **svc.progress_out(p), "status": hw.status_of(a, p)} for u, p in rows if hw.assigned_to(a, u.id)]
 
 
 @teacher.put("/{gid}/assignments/{aid}/progress/{uid}")
@@ -363,8 +425,59 @@ def give_feedback(gid: int, aid: int, uid: int, body: FeedbackIn, user: User = D
         p = AssignmentProgress(assignment_id=a.id, user_id=uid)
         db.add(p)
     p.feedback, p.grade = body.feedback.strip(), (body.grade or "").strip() or None
+    p.reviewed_at = utcnow() if (p.feedback or p.grade) else None
     db.commit()
     return svc.progress_out(p)
+
+
+@teacher.get("/{gid}/assignments/{aid}/report")
+def assignment_report(gid: int, aid: int, basis: str = Query("best", pattern="^(best|first|last)$"), user: User = Depends(staff_user), db: Session = Depends(get_db)):
+    """Everything about one homework: who did it, scores, time, and a question-by-question analysis of mistakes."""
+    g = svc.group_for_staff(db, gid, user)
+    a = svc.assignment_in_group(db, g, aid)
+    n = len(hw.assignees(a, hw.member_ids(db, gid)))
+    return {"assignment": svc.assignment_out(a, counts=(0, n)), **hw.assignment_report(db, g, a, basis)}
+
+
+@teacher.get("/{gid}/assignments/{aid}/students/{uid}")
+def student_attempts(gid: int, aid: int, uid: int, user: User = Depends(staff_user), db: Session = Depends(get_db)):
+    """One student's work on one homework: every attempt with every answer and the time spent."""
+    g = svc.group_for_staff(db, gid, user)
+    a = svc.assignment_in_group(db, g, aid)
+    if not svc.is_member(db, gid, uid):
+        raise HTTPException(404, "Not a member")
+    u = db.get(User, uid)
+    p = db.get(AssignmentProgress, (a.id, uid))
+    return {
+        "student": _person(u), "progress": {**svc.progress_out(p), "status": hw.status_of(a, p), "attemptsAllowed": hw.attempts_allowed(a, p)},
+        "attempts": [hw.attempt_out(x) for x in hw.attempts_of(db, a.id, uid)],
+    }
+
+
+@teacher.post("/{gid}/assignments/{aid}/students/{uid}/reopen")
+def reopen(gid: int, aid: int, uid: int, user: User = Depends(staff_user), db: Session = Depends(get_db)):
+    """Send the homework back: it shows as not done again, and a practice set gets one more try."""
+    g = svc.group_for_staff(db, gid, user)
+    a = svc.assignment_in_group(db, g, aid)
+    if not svc.is_member(db, gid, uid) or not hw.assigned_to(a, uid):
+        raise HTTPException(404, "Not assigned to this student")
+    p = db.get(AssignmentProgress, (a.id, uid))
+    if not p:
+        p = AssignmentProgress(assignment_id=a.id, user_id=uid, comment="")
+        db.add(p)
+    p.done_at = None
+    if a.max_attempts:
+        used = len(hw.attempts_of(db, a.id, uid))
+        allowed = hw.attempts_allowed(a, p) or 0
+        if used >= allowed:
+            p.extra_attempts = (p.extra_attempts or 0) + (used - allowed + 1)
+    db.commit()
+    return {**svc.progress_out(p), "status": hw.status_of(a, p), "attemptsAllowed": hw.attempts_allowed(a, p)}
+
+
+@teacher.get("/{gid}/gradebook")
+def gradebook(gid: int, user: User = Depends(staff_user), db: Session = Depends(get_db)):
+    return hw.gradebook(db, svc.group_for_staff(db, gid, user))
 
 
 # =====================================================================  student side
@@ -377,10 +490,14 @@ def my_classes(user: User = Depends(current_user), db: Session = Depends(get_db)
     counts = dict(db.execute(select(GroupMember.group_id, func.count()).where(GroupMember.group_id.in_(ids)).group_by(GroupMember.group_id)).all()) if ids else {}
     teachers = {u.id: u for u in db.scalars(select(User).where(User.id.in_({g.teacher_id for g in groups})))} if groups else {}
     upcoming = svc.next_lessons(db, ids)
-    open_hw = dict(db.execute(
-        select(Assignment.group_id, func.count()).outerjoin(AssignmentProgress, and_(AssignmentProgress.assignment_id == Assignment.id, AssignmentProgress.user_id == user.id))
-        .where(Assignment.group_id.in_(ids), AssignmentProgress.done_at.is_(None)).group_by(Assignment.group_id)
-    ).all()) if ids else {}
+    open_hw: dict[int, int] = {}
+    if ids:
+        for a in db.scalars(
+            select(Assignment).outerjoin(AssignmentProgress, and_(AssignmentProgress.assignment_id == Assignment.id, AssignmentProgress.user_id == user.id))
+            .where(Assignment.group_id.in_(ids), AssignmentProgress.done_at.is_(None))
+        ):
+            if hw.assigned_to(a, user.id):
+                open_hw[a.group_id] = open_hw.get(a.group_id, 0) + 1
     out = []
     for g in groups:
         o = svc.group_out(g, teacher=teachers.get(g.teacher_id), members=counts.get(g.id, 0), next_lesson=upcoming.get(g.id))
@@ -400,15 +517,15 @@ def overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
     lessons = db.scalars(
         select(Lesson).where(Lesson.group_id.in_(gids), Lesson.starts_at >= now - timedelta(minutes=30), Lesson.is_cancelled.is_(False)).order_by(Lesson.starts_at).limit(4)
     ).all()
-    hw = db.execute(
+    todo = [a for a in db.execute(
         select(Assignment).outerjoin(AssignmentProgress, and_(AssignmentProgress.assignment_id == Assignment.id, AssignmentProgress.user_id == user.id))
         .where(Assignment.group_id.in_(gids), AssignmentProgress.done_at.is_(None))
         .order_by(Assignment.due_at.is_(None), Assignment.due_at, Assignment.created_at.desc())
-    ).scalars().all()
+    ).scalars().all() if hw.assigned_to(a, user.id)]
     return {
         "lessons": [{**svc.lesson_out(l), "groupName": names[l.group_id]} for l in lessons],
-        "homework": [{"id": a.id, "groupId": a.group_id, "groupName": names[a.group_id], "title": a.title, "dueAt": ms(a.due_at), "practice": a.practice or None} for a in hw[:6]],
-        "openHomework": len(hw),
+        "homework": [{"id": a.id, "groupId": a.group_id, "groupName": names[a.group_id], "title": a.title, "dueAt": ms(a.due_at), "practice": a.practice or None, "maxAttempts": a.max_attempts, "showAnswers": a.show_answers or "submit"} for a in todo[:6]],
+        "openHomework": len(todo),
     }
 
 
@@ -431,12 +548,37 @@ def class_detail(gid: int, user: User = Depends(current_user), db: Session = Dep
     n = db.scalar(select(func.count()).select_from(GroupMember).where(GroupMember.group_id == gid)) or 0
     now = datetime.now(timezone.utc)
     lessons = db.scalars(select(Lesson).where(Lesson.group_id == gid, Lesson.starts_at >= now - timedelta(days=45)).order_by(Lesson.starts_at)).all()
-    assignments = db.scalars(select(Assignment).where(Assignment.group_id == gid).order_by(Assignment.created_at.desc())).all()
+    assignments = [a for a in db.scalars(select(Assignment).where(Assignment.group_id == gid).order_by(Assignment.created_at.desc())) if hw.assigned_to(a, user.id)]
     mine = {p.assignment_id: p for p in db.scalars(select(AssignmentProgress).where(AssignmentProgress.user_id == user.id, AssignmentProgress.assignment_id.in_([a.id for a in assignments])))} if assignments else {}
     out = svc.group_out(g, teacher=db.get(User, g.teacher_id), members=n, next_lesson=svc.next_lessons(db, [gid]).get(gid))
-    out["lessons"] = [svc.lesson_out(l) for l in lessons]
-    out["assignments"] = [svc.assignment_out(a, mine.get(a.id)) for a in assignments]
+    mine_att = att.marks_for(db, [l.id for l in lessons], [user.id])
+    out["lessons"] = [{**svc.lesson_out(l), "myAttendance": (mine_att[(l.id, user.id)].status if (l.id, user.id) in mine_att else None)} for l in lessons]
+    out["attendance"] = att.member_rates(db, gid, [user.id])[user.id]
+    attempts: dict[int, int] = {}
+    for (aid,) in db.execute(select(HomeworkAttempt.assignment_id).where(HomeworkAttempt.user_id == user.id, HomeworkAttempt.assignment_id.in_([a.id for a in assignments] or [-1]))):
+        attempts[aid] = attempts.get(aid, 0) + 1
+    out["assignments"] = []
+    for a in assignments:
+        o = svc.assignment_out(a, mine.get(a.id))
+        o["mine"]["attempts"] = attempts.get(a.id, 0)
+        o["mine"]["status"] = hw.status_of(a, mine.get(a.id))
+        out["assignments"].append(o)
     return out
+
+
+@student.get("/{gid}/assignments/{aid}/attempts")
+def my_attempts(gid: int, aid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The student's own runs of a homework practice set; answers are revealed according to the teacher's setting."""
+    g = svc.group_for_member(db, gid, user)
+    a = svc.assignment_in_group(db, g, aid)
+    if not hw.assigned_to(a, user.id):
+        raise HTTPException(404, "Assignment not found")
+    reveal = hw.reveal_answers(a)
+    p = db.get(AssignmentProgress, (a.id, user.id))
+    return {
+        "revealAnswers": reveal, "showAnswers": a.show_answers or "submit", "attemptsAllowed": hw.attempts_allowed(a, p),
+        "attempts": [hw.attempt_out(x, reveal) for x in hw.attempts_of(db, a.id, user.id)],
+    }
 
 
 @student.post("/{gid}/leave", status_code=204)
@@ -451,6 +593,8 @@ def leave(gid: int, user: User = Depends(current_user), db: Session = Depends(ge
 def set_progress(gid: int, aid: int, body: MyProgressIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     g = svc.group_for_member(db, gid, user)
     a = svc.assignment_in_group(db, g, aid)
+    if not hw.assigned_to(a, user.id):
+        raise HTTPException(404, "Assignment not found")
     p = db.get(AssignmentProgress, (a.id, user.id))
     if not p:
         p = AssignmentProgress(assignment_id=a.id, user_id=user.id)

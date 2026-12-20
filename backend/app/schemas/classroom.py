@@ -152,6 +152,7 @@ class GenerateLessons(CamelModel):
 class PracticeSpec(CamelModel):
     """An in-app question set attached to homework. Give explicit qids, or filters for the server to pick from."""
 
+    kind: Literal["set", "full", "half"] = "set"  # a custom set, or a Bluebook-style full / half practice test
     section: Literal["rw", "math", "all"] = "all"
     domain: str | None = Field(default=None, max_length=32)
     skill: str | None = Field(default=None, max_length=32)
@@ -161,6 +162,9 @@ class PracticeSpec(CamelModel):
     qids: list[str] | None = Field(default=None, max_length=100)
 
 
+ShowAnswers = Literal["submit", "due", "never"]
+
+
 class AssignmentIn(CamelModel):
     title: str = Field(min_length=1, max_length=160)
     body: str = Field(default="", max_length=12000)
@@ -168,6 +172,9 @@ class AssignmentIn(CamelModel):
     due_at: datetime | None = None
     lesson_id: int | None = None
     practice: PracticeSpec | None = None
+    assignee_ids: list[int] | None = Field(default=None, max_length=500)  # None or [] = the whole group
+    max_attempts: int | None = Field(default=None, ge=1, le=20)
+    show_answers: ShowAnswers = "submit"
 
 
 class AssignmentPatch(CamelModel):
@@ -177,6 +184,9 @@ class AssignmentPatch(CamelModel):
     due_at: datetime | None = None
     lesson_id: int | None = None
     practice: PracticeSpec | None = None
+    assignee_ids: list[int] | None = Field(default=None, max_length=500)
+    max_attempts: int | None = Field(default=None, ge=1, le=20)
+    show_answers: ShowAnswers | None = None
 
 
 class MyProgressIn(CamelModel):
@@ -191,3 +201,13 @@ class FeedbackIn(CamelModel):
 
 class JoinIn(CamelModel):
     code: str = Field(min_length=4, max_length=12)
+
+
+class AttendanceMark(CamelModel):
+    user_id: int
+    status: Literal["present", "late", "absent", "excused"] | None = None  # None clears the mark
+    note: str = Field(default="", max_length=300)
+
+
+class AttendanceIn(CamelModel):
+    marks: list[AttendanceMark] = Field(min_length=1, max_length=500)

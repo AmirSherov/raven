@@ -7,6 +7,8 @@ import HomeworkTab from './Homework';
 import LessonsTab from './Lessons';
 import StudentsTab from './Students';
 import InsightsTab from './Insights';
+import Gradebook from './Gradebook';
+import AttendanceTab from './Attendance';
 import StudentReport from './StudentReport';
 import { skillIndex } from '../../data/taxonomy';
 import { Err, Loading, fmtWhen, scheduleText, useAsync } from './shared';
@@ -50,14 +52,20 @@ export default function TeacherClass({ id }) {
   const { data: g, error, reload, loading } = useAsync(() => api.get(`/groups/${gid}`), [gid]);
   const [report, setReport] = useState(null);
   const [preset, setPreset] = useState(null);
-  const assignSkill = (skill) => {
+  // Opens the homework editor with a practice set on one skill, for the whole group or for one student.
+  const assignSkill = (skill, uid) => {
     setReport(null);
-    setPreset({ title: t('Practice · {name}', { name: t(skillIndex[skill]?.name || skill) }), presetPractice: { skill, count: 10, difficulty: 'all', section: 'all' } });
+    const who = uid ? g?.members.find((m) => m.id === uid) : null;
+    setPreset({
+      title: who ? t('Practice · {name} · {student}', { name: t(skillIndex[skill]?.name || skill), student: who.name }) : t('Practice · {name}', { name: t(skillIndex[skill]?.name || skill) }),
+      presetPractice: { kind: 'set', skill, count: 10, difficulty: 'all', section: 'all' }, assigneeIds: uid ? [uid] : null,
+    });
     setTab('homework');
   };
   if (error && !g) return <div className="page"><button className="btn btn-ghost btn-sm" onClick={() => go('classes')}>← {t('All classes')}</button><div style={{ height: 14 }} /><Err>{error}</Err></div>;
   if (!g) return <div className="page"><Loading /></div>;
-  const tabs = [['homework', t('Homework')], ['insights', t('Insights')], ['students', `${t('Students')} · ${g.memberCount}`], ['lessons', t('Lessons')], ['settings', t('Settings')]];
+  const toReview = g.assignments.reduce((n, a) => n + (a.toReview || 0), 0);
+  const tabs = [['homework', `${t('Homework')}${toReview ? ` · ${toReview}` : ''}`], ['gradebook', t('Gradebook')], ['attendance', `${t('Attendance')}${g.unmarkedLessons ? ` · ${g.unmarkedLessons}` : ''}`], ['insights', t('Insights')], ['students', `${t('Students')} · ${g.memberCount}`], ['lessons', t('Lessons')], ['settings', t('Settings')]];
   return (
     <div className="page" style={{ opacity: loading ? 0.85 : 1 }}>
       <button className="btn btn-plain btn-sm" style={{ paddingLeft: 0 }} onClick={() => go('classes')}>‹ {t('All classes')}</button>
@@ -73,12 +81,14 @@ export default function TeacherClass({ id }) {
         </div>
       </div>
       <div style={{ margin: '20px 0 18px', overflowX: 'auto' }}><div className="seg">{tabs.map(([v, l]) => <button key={v} className={tab === v ? 'on' : ''} onClick={() => setTab(v)}>{l}</button>)}</div></div>
-      {tab === 'homework' && <HomeworkTab gid={gid} group={g} reload={reload} preset={preset} clearPreset={() => setPreset(null)} />}
+      {tab === 'homework' && <HomeworkTab gid={gid} group={g} reload={reload} preset={preset} clearPreset={() => setPreset(null)} onAssignSkill={assignSkill} />}
+      {tab === 'attendance' && <AttendanceTab gid={gid} group={g} onOpenStudent={setReport} reload={reload} />}
+      {tab === 'gradebook' && <Gradebook gid={gid} group={g} onOpenStudent={setReport} reload={reload} />}
       {tab === 'insights' && <InsightsTab gid={gid} group={g} onOpenStudent={setReport} onAssignSkill={assignSkill} />}
       {tab === 'lessons' && <LessonsTab gid={gid} group={g} reload={reload} />}
       {tab === 'students' && <StudentsTab gid={gid} group={g} reload={reload} onOpenStudent={setReport} />}
       {tab === 'settings' && <Settings gid={gid} group={g} reload={reload} />}
-      {report && <StudentReport gid={gid} uid={report} onClose={() => setReport(null)} onAssign={assignSkill} />}
+      {report && <StudentReport gid={gid} uid={report} group={g} onClose={() => setReport(null)} onAssign={(skill) => assignSkill(skill, report)} onAssignGroup={assignSkill} onChanged={reload} />}
     </div>
   );
 }

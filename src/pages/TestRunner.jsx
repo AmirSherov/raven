@@ -1,7 +1,7 @@
 import { strategies } from '../subjects';
 import Coach from '../components/Coach';
 import { useEffect, useRef, useState } from 'react';
-import { useStore, updateSession, finishSession, setSessionAnswer, toggleSessionFlag, toggleEliminated } from '../store';
+import { useStore, updateSession, finishSession, setSessionAnswer, toggleSessionFlag, toggleEliminated, addQuestionTime } from '../store';
 import { getQuestion } from '../data/bank';
 import { go } from '../router';
 import { Passage, Choices, QuestionMeta } from '../components/QuestionView';
@@ -71,7 +71,14 @@ export default function TestRunner({ id }) {
     const tm = setTimeout(() => setWarned(false), 6000);
     return () => clearTimeout(tm);
   }, [fiveLeft]);
-  const finishNow = () => { updateSession(id, { elapsed: elapsedRef.current }); finishSession(id); go(session.config.mode === 'diagnostic' && !onboarded ? 'onboarding' : 'results/' + id); };
+  // Time on each question: counted while it is on screen and the tab is visible, flushed when the question changes.
+  const qClock = useRef({ qid: null, since: 0 });
+  const flushClock = () => {
+    const c = qClock.current;
+    if (c.qid && c.since) addQuestionTime(id, c.qid, (Date.now() - c.since) / 1000);
+    qClock.current = { qid: c.qid, since: document.hidden ? 0 : Date.now() };
+  };
+  const finishNow = () => { flushClock(); qClock.current = { qid: null, since: 0 }; updateSession(id, { elapsed: elapsedRef.current }); finishSession(id); go(session.config.mode === 'diagnostic' && !onboarded ? 'onboarding' : 'results/' + id); };
   const setMod = (patch) => { modRef.current = { ...modRef.current, ...patch }; saveMod(id, modRef.current); tick((n) => n + 1); };
   const nextModule = () => {
     const m = modRef.current.m;
@@ -107,6 +114,22 @@ export default function TestRunner({ id }) {
     }, 1000);
     return () => clearInterval(timer);
   }, [id, session?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const liveQid = (() => {
+    if (!session || session.status !== 'in_progress') return null;
+    const m = mods ? mods[Math.min(modRef.current.m, mods.length - 1)] : null;
+    const i = m ? Math.max(m.start, Math.min(m.end - 1, session.current)) : session.current;
+    return modRef.current.brk != null ? null : session.qids[i];
+  })();
+  useEffect(() => {
+    flushClock();
+    qClock.current = { qid: liveQid, since: liveQid && !document.hidden ? Date.now() : 0 };
+  }, [liveQid]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onVis = () => { if (document.hidden) flushClock(); else if (qClock.current.qid) qClock.current.since = Date.now(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { document.removeEventListener('visibilitychange', onVis); flushClock(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!session) return <div className="page"><div className="empty"><h3>{t('Test not found')}</h3><button className="btn btn-primary" onClick={() => go('practice')}>{t('Back to practice')}</button></div></div>;
   if (session.status === 'done') { go('results/' + id); return null; }

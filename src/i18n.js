@@ -5,8 +5,9 @@ import RU_BASE from './i18n.ru';
 import RU_CLASSES from './i18n.classes.ru';
 import RU_FEATURES from './i18n.features.ru';
 import RU_PLAN from './i18n.plan.ru';
+import RU_HOMEWORK from './i18n.homework.ru';
 
-const RU = { ...RU_BASE, ...RU_CLASSES, ...RU_FEATURES, ...RU_PLAN, ...RU_TUTOR, ...RU_STUDY };
+const RU = { ...RU_HOMEWORK, ...RU_BASE, ...RU_CLASSES, ...RU_FEATURES, ...RU_PLAN, ...RU_TUTOR, ...RU_STUDY };
 
 // English strings are the keys; Russian translations live in i18n.ru.js.
 // Missing translations fall back to English (and are logged once in development).

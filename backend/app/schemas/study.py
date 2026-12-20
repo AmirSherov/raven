@@ -32,6 +32,7 @@ class SessionQuestionPatch(CamelModel):
     answer: str | int | float | None = None
     flagged: bool | None = None
     eliminated: list[int] | None = Field(default=None, max_length=8)
+    time_spent: int | None = Field(default=None, ge=0, le=60 * 60 * 6)  # cumulative seconds on this question
 
 
 class SessionFinish(CamelModel):

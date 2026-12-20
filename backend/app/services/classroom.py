@@ -9,8 +9,10 @@ from sqlalchemy import Integer, cast, func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..models import ActivityDay, Assignment, AssignmentFile, AssignmentProgress, Attempt, Group, GroupMember, Lesson, Mistake, Question, TestSession, User
+from ..models import ActivityDay, Assignment, AssignmentFile, AssignmentProgress, Attempt, Group, GroupMember, HomeworkAttempt, Lesson, Mistake, Question, TestSession, User
 from ..schemas.base import ms
+from . import homework as hw
+from . import attendance as att
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_FILES_PER_ASSIGNMENT = 10
@@ -81,10 +83,13 @@ def assignment_out(a: Assignment, mine: AssignmentProgress | None = None, counts
     out = {
         "id": a.id, "groupId": a.group_id, "lessonId": a.lesson_id, "title": a.title, "body": a.body, "links": a.links or [],
         "dueAt": ms(a.due_at), "createdAt": ms(a.created_at), "files": [file_out(f) for f in a.files],
-        "practice": a.practice or None,
+        "practice": a.practice or None, "assigneeIds": a.assignee_ids or None, "maxAttempts": a.max_attempts,
+        "showAnswers": a.show_answers or "submit",
     }
     if mine is not None or counts is None:
         out["mine"] = progress_out(mine)
+        out["mine"]["attemptsAllowed"] = hw.attempts_allowed(a, mine)
+        out["revealAnswers"] = hw.reveal_answers(a)
     if counts is not None:
         out["doneCount"], out["total"] = counts
     return out
@@ -92,13 +97,30 @@ def assignment_out(a: Assignment, mine: AssignmentProgress | None = None, counts
 
 def progress_out(p: AssignmentProgress | None) -> dict:
     if not p:
-        return {"done": False, "doneAt": None, "comment": "", "feedback": "", "grade": None, "score": None}
-    return {"done": p.done_at is not None, "doneAt": ms(p.done_at), "comment": p.comment, "feedback": p.feedback, "grade": p.grade, "score": p.score}
+        return {"done": False, "doneAt": None, "comment": "", "feedback": "", "grade": None, "score": None, "extraAttempts": 0, "reviewedAt": None}
+    return {
+        "done": p.done_at is not None, "doneAt": ms(p.done_at), "comment": p.comment, "feedback": p.feedback, "grade": p.grade, "score": p.score,
+        "extraAttempts": p.extra_attempts or 0, "reviewedAt": ms(p.reviewed_at),
+    }
 
 
 # ---------- practice sets attached to homework ----------
 def build_practice(db: Session, spec) -> dict:
     """Resolve a PracticeSpec into a stored question set (explicit qids are validated, filters are sampled)."""
+    if spec.kind in ("full", "half"):
+        rw_n, math_n = (54, 44) if spec.kind == "full" else (27, 22)
+        qids = []
+        for section, n in (("rw", rw_n), ("math", math_n)):
+            stmt = select(Question.id).where(Question.is_active, Question.section == section)
+            if spec.difficulty != "all":
+                stmt = stmt.where(Question.difficulty == spec.difficulty)
+            qids += list(db.scalars(stmt.order_by(func.random()).limit(n)))
+        if not qids:
+            raise HTTPException(422, "No questions match this practice set")
+        return {
+            "kind": spec.kind, "qids": qids, "count": len(qids), "minutes": spec.minutes or (134 if spec.kind == "full" else 67),
+            "section": "full", "domain": None, "skill": None, "difficulty": spec.difficulty,
+        }
     if spec.qids:
         wanted = list(dict.fromkeys(spec.qids))
         found = set(db.scalars(select(Question.id).where(Question.id.in_(wanted), Question.is_active)))
@@ -117,8 +139,8 @@ def build_practice(db: Session, spec) -> dict:
     if not qids:
         raise HTTPException(422, "No questions match this practice set")
     return {
-        "qids": qids, "count": len(qids), "minutes": spec.minutes, "section": spec.section, "domain": spec.domain,
-        "skill": spec.skill, "difficulty": spec.difficulty,
+        "kind": "set", "qids": qids, "count": len(qids), "minutes": spec.minutes, "section": spec.section, "domain": spec.domain,
+        "skill": spec.skill, "difficulty": spec.difficulty, "picked": bool(spec.qids),
     }
 
 
@@ -153,17 +175,41 @@ def student_report(db: Session, g: Group, u: User) -> dict:
     mistakes = dict(db.execute(
         select(Question.skill_id, func.count()).select_from(Mistake).join(Question, Question.id == Mistake.question_id).where(Mistake.user_id == u.id).group_by(Question.skill_id)
     ).all())
-    hw = db.execute(
+    hw_rows = [(a, pr) for a, pr in db.execute(
         select(Assignment, AssignmentProgress).outerjoin(AssignmentProgress, (AssignmentProgress.assignment_id == Assignment.id) & (AssignmentProgress.user_id == u.id))
         .where(Assignment.group_id == g.id).order_by(Assignment.created_at.desc())
-    ).all()
+    ).all() if hw.assigned_to(a, u.id)]
+    atts = list(db.scalars(select(HomeworkAttempt).where(HomeworkAttempt.user_id == u.id, HomeworkAttempt.assignment_id.in_([a.id for a, _ in hw_rows] or [-1])).order_by(HomeworkAttempt.finished_at)))
+    att_count: dict[int, int] = {}
+    for x in atts:
+        att_count[x.assignment_id] = att_count.get(x.assignment_id, 0) + 1
+    # Questions this student got wrong in homework (latest attempt of each assignment), newest first.
+    latest: dict[int, HomeworkAttempt] = {}
+    for x in atts:
+        latest[x.assignment_id] = x
+    titles = {a.id: a.title for a, _ in hw_rows}
+    hw_mistakes = []
+    for x in sorted(latest.values(), key=lambda z: z.finished_at, reverse=True):
+        for ans in x.answers or []:
+            if not ans.get("ok"):
+                hw_mistakes.append({"qid": ans["q"], "answer": ans.get("a"), "time": ans.get("t"), "assignmentId": x.assignment_id, "assignment": titles.get(x.assignment_id, ""), "at": ms(x.finished_at)})
+    total_q = sum(x.count for x in latest.values())
+    total_ok = sum(x.correct for x in latest.values())
+    timed = [a.get("t") for x in latest.values() for a in (x.answers or []) if a.get("t")]
     p = u.profile
     return {
         "id": u.id, "name": u.name, "email": u.email, "avatarUrl": f"/media/avatars/{u.avatar}" if u.avatar else None,
         "goal": p.goal if p else None, "examDate": p.exam_date.isoformat() if p and p.exam_date else None,
         "stats": stats, "skills": skills, "mistakesBySkill": mistakes, "mistakes": sum(mistakes.values()), "activity": activity,
         "tests": [{"id": t.id, "title": (t.config or {}).get("title") or "", "finishedAt": ms(t.finished_at), "score": t.score, "elapsed": t.elapsed} for t in tests],
-        "homework": [{"id": a.id, "title": a.title, "dueAt": ms(a.due_at), "practice": bool(a.practice), **progress_out(pr)} for a, pr in hw],
+        "homework": [{
+            "id": a.id, "title": a.title, "dueAt": ms(a.due_at), "createdAt": ms(a.created_at), "practice": bool(a.practice),
+            "status": hw.status_of(a, pr), "attempts": att_count.get(a.id, 0), **progress_out(pr),
+        } for a, pr in hw_rows],
+        "homeworkMistakes": hw_mistakes[:60],
+        "attendance": att.student_attendance(db, g.id, u.id),
+        "homeworkAccuracy": hw.pct(total_ok, total_q), "homeworkQuestions": total_q,
+        "avgSecondsPerQuestion": round(sum(timed) / len(timed)) if timed else None,
     }
 
 
@@ -177,12 +223,7 @@ def group_insights(db: Session, g: Group) -> dict:
     ).all()) if uids else {}
     days = [(since + timedelta(days=i)) for i in range(28)]
     now = datetime.now(timezone.utc)
-    overdue = dict(db.execute(
-        select(GroupMember.user_id, func.count(Assignment.id)).join(Assignment, Assignment.group_id == GroupMember.group_id)
-        .outerjoin(AssignmentProgress, (AssignmentProgress.assignment_id == Assignment.id) & (AssignmentProgress.user_id == GroupMember.user_id))
-        .where(GroupMember.group_id == g.id, Assignment.due_at.isnot(None), Assignment.due_at < now, AssignmentProgress.done_at.is_(None))
-        .group_by(GroupMember.user_id)
-    ).all()) if uids else {}
+    overdue = {uid: st["hwOverdue"] for uid, st in member_stats(db, g.id, uids).items() if st["hwOverdue"]}
     practice = []
     # Filter in Python too: rows written before none_as_null may hold a JSON 'null' instead of SQL NULL.
     sets = [a for a in db.scalars(select(Assignment).where(Assignment.group_id == g.id).order_by(Assignment.created_at.desc()).limit(60)) if a.practice][:12]
@@ -245,19 +286,25 @@ def member_stats(db: Session, group_id: int, user_ids: list[int]) -> dict[int, d
     ):
         if sc and "total" in sc:
             scores.setdefault(uid, []).append(sc["total"])
-    hw_total = db.scalar(select(func.count(Assignment.id)).where(Assignment.group_id == group_id)) or 0
-    hw_done = dict(db.execute(
-        select(AssignmentProgress.user_id, func.count()).join(Assignment, Assignment.id == AssignmentProgress.assignment_id)
-        .where(Assignment.group_id == group_id, AssignmentProgress.user_id.in_(user_ids), AssignmentProgress.done_at.isnot(None)).group_by(AssignmentProgress.user_id)
+    group_hw = list(db.scalars(select(Assignment).where(Assignment.group_id == group_id)))
+    done_pairs = set(db.execute(
+        select(AssignmentProgress.assignment_id, AssignmentProgress.user_id).where(
+            AssignmentProgress.assignment_id.in_([a.id for a in group_hw] or [-1]), AssignmentProgress.user_id.in_(user_ids), AssignmentProgress.done_at.isnot(None))
     ).all())
+    now = datetime.now(timezone.utc)
+    rates = att.member_rates(db, group_id, user_ids)
     out = {}
     for uid in user_ids:
         n, k = ans.get(uid, (0, 0))
         s = scores.get(uid, [])
+        mine = [a for a in group_hw if hw.assigned_to(a, uid)]
         out[uid] = {
+            "attendance": rates[uid]["rate"], "attended": rates[uid]["present"] + rates[uid]["late"], "absences": rates[uid]["absent"],
+            "lessonsMarked": rates[uid]["marked"],
+            "hwOverdue": sum(1 for a in mine if a.due_at and a.due_at < now and (a.id, uid) not in done_pairs),
             "answers": n, "accuracy": round(100 * k / n) if n else None, "lastActive": last[uid].isoformat() if uid in last else None,
             "daysActive7": active7.get(uid, 0), "testsDone": len(s), "latestScore": s[-1] if s else None, "bestScore": max(s) if s else None,
-            "hwDone": hw_done.get(uid, 0), "hwTotal": hw_total,
+            "hwDone": sum(1 for a in mine if (a.id, uid) in done_pairs), "hwTotal": len(mine),
         }
     return out
 

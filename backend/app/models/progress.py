@@ -72,6 +72,7 @@ class SessionQuestion(Base):
     answer: Mapped[str | None] = mapped_column(String(32))
     flagged: Mapped[bool] = mapped_column(Boolean, default=False)
     eliminated: Mapped[list[int] | None] = mapped_column(JSON)
+    time_spent: Mapped[int | None] = mapped_column(Integer)  # seconds the student spent on this question
 
     session: Mapped[TestSession] = relationship(back_populates="items")
 

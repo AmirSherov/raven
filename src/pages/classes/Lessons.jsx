@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { Icon } from '../../components/Icons';
 import { api } from '../../api';
 import { useT } from '../../i18n';
 import { Empty, Err, Field, Modal, fmtDay, fmtTime, fromLocalInput, relDay, toLocalInput } from './shared';
 import { confirmDialog } from '../../components/Modal';
+import { AttendanceSheet } from './Attendance';
 
 function LessonEditor({ gid, group, initial, onClose, onSaved }) {
   const t = useT();
@@ -62,7 +64,9 @@ export default function LessonsTab({ gid, group, reload }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [showPast, setShowPast] = useState(false);
+  const [sheet, setSheet] = useState(null);
   const now = Date.now();
+  const n = group.members.length;
   const upcoming = group.lessons.filter((l) => l.startsAt + l.duration * 60000 >= now);
   const past = group.lessons.filter((l) => l.startsAt + l.duration * 60000 < now).reverse();
   const generate = async () => {
@@ -74,6 +78,11 @@ export default function LessonsTab({ gid, group, reload }) {
   const cancel = async (l) => { try { await api.patch(`/groups/${gid}/lessons/${l.id}`, { isCancelled: !l.isCancelled }); reload(); } catch (e) { setErr(e.message); } };
   const row = (l) => (
     <LessonRow key={l.id} l={l}>
+      {!l.isCancelled && l.startsAt <= now + 15 * 60000 && n > 0 && (
+        l.attendance?.marked
+          ? <button className="btn btn-ghost btn-sm" onClick={() => setSheet(l)} title={t('Attendance')}><Icon.users />{l.attendance.present + l.attendance.late}/{n}{l.attendance.absent ? <span style={{ color: 'var(--bad)', fontWeight: 700 }}>&nbsp;· {t('{n} absent', { n: l.attendance.absent })}</span> : ''}</button>
+          : <button className="btn btn-outline btn-sm" onClick={() => setSheet(l)}><Icon.check />{t('Take attendance')}</button>
+      )}
       {l.meetingUrl && !l.isCancelled && <a className="btn btn-outline btn-sm" href={l.meetingUrl} target="_blank" rel="noopener noreferrer">{t('Open link')}</a>}
       <button className="btn btn-ghost btn-sm" onClick={() => setEdit(l)}>{t('Edit')}</button>
       <button className="btn btn-ghost btn-sm" onClick={() => cancel(l)}>{l.isCancelled ? t('Restore') : t('Cancel lesson')}</button>
@@ -98,6 +107,7 @@ export default function LessonsTab({ gid, group, reload }) {
           {showPast && <div className="card">{past.map(row)}</div>}
         </>
       )}
+      {sheet && <AttendanceSheet gid={gid} lesson={sheet} onClose={() => setSheet(null)} onSaved={reload} />}
       {edit && <LessonEditor gid={gid} group={group} initial={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={reload} />}
     </div>
   );

@@ -288,7 +288,7 @@ const newId = () => 's' + [...crypto.getRandomValues(new Uint8Array(7))].map((b)
 export function createSession(config, qids) {
   const id = newId();
   const now = Date.now();
-  const session = { id, config, qids, answers: {}, flagged: [], eliminated: {}, current: 0, elapsed: 0, status: 'in_progress', stage: null, score: null, startedAt: now, updatedAt: now };
+  const session = { id, config, qids, answers: {}, flagged: [], eliminated: {}, times: {}, current: 0, elapsed: 0, status: 'in_progress', stage: null, score: null, startedAt: now, updatedAt: now };
   set((s) => ({ ...s, sessions: [session, ...s.sessions].slice(0, 200), activity: markActive(s) }));
   enqueue(() => api.post('/sessions', { id, config, qids }));
   return id;
@@ -320,6 +320,15 @@ function patchQuestion(id, qid, body) {
 export function setSessionAnswer(id, qid, value) {
   mapSession(id, (x) => ({ ...x, answers: { ...x.answers, [qid]: value }, updatedAt: Date.now() }));
   patchQuestion(id, qid, { answer: value === '' || value == null ? null : String(value) });
+}
+/** Adds seconds the student spent on one question (sent as a cumulative total, so retries never double-count). */
+export function addQuestionTime(id, qid, secs) {
+  if (!(secs > 0)) return;
+  const cur = state.sessions.find((x) => x.id === id);
+  if (!cur || cur.status !== 'in_progress') return;
+  const total = Math.min(6 * 3600, Math.round((cur.times?.[qid] || 0) + secs));
+  mapSession(id, (x) => ({ ...x, times: { ...(x.times || {}), [qid]: total } }));
+  patchQuestion(id, qid, { timeSpent: total });
 }
 export function toggleSessionFlag(id, qid) {
   const cur = state.sessions.find((x) => x.id === id);

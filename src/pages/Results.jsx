@@ -10,6 +10,33 @@ export function startSecondChance(qids, prev, title, extra = {}) {
   go('retry/' + id);
 }
 
+export const fmtSecs = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : `${Math.round(s)}s`);
+
+// Homework whose answers the teacher reveals later: confirm it was sent, show what was answered, keep correctness hidden.
+function HiddenResults({ session }) {
+  const t = useT();
+  const answered = session.qids.filter((q) => session.answers[q] != null && session.answers[q] !== '').length;
+  const mins = Math.round((session.elapsed || 0) / 60);
+  return (
+    <div className="page">
+      <div className="page-head"><div>
+        <p className="eyebrow">{t('Homework submitted')}</p>
+        <h1 className="title">{session.config.title}</h1>
+        <p className="subtitle">{t.dateTime(session.finishedAt)} · {mins} {t.n(mins, 'min')}</p>
+      </div></div>
+      <div className="grid g2">
+        <div className="card"><div className="stat-label">{t('Answered')}</div><div className="stat-value">{answered}<small>/ {session.qids.length}</small></div></div>
+        <div className="card"><div className="stat-label">{t('Time')}</div><div className="stat-value">{mins}<small> {t.n(mins, 'min')}</small></div></div>
+      </div>
+      <div className="card tinted" style={{ marginTop: 16 }}>
+        <h3>{t('Your teacher will reveal the answers later')}</h3>
+        <div className="muted">{t('Your work has been sent. Correct answers and explanations will appear in your class once your teacher allows it.')}</div>
+        {session.config.groupId && <button className="btn btn-primary" style={{ marginTop: 14 }} onClick={() => go('classes/' + session.config.groupId)}>{t('Back to class')}</button>}
+      </div>
+    </div>
+  );
+}
+
 export default function Results({ id }) {
   const t = useT();
   const session = useStore((s) => s.sessions.find((x) => x.id === id));
@@ -17,6 +44,8 @@ export default function Results({ id }) {
   if (session?.config?.mode === 'diagnostic' && !onboarded) { go('onboarding'); return null; }
   if (!session || !session.score) return <div className="page"><div className="empty"><h3>{t('Results not found')}</h3><button className="btn btn-primary" onClick={() => go('practice')}>{t('Back to practice')}</button></div></div>;
   const { score } = session;
+  const hw = session.config.mode === 'homework';
+  if (hw && session.config.reveal === false) return <HiddenResults session={session} />;
   const rows = session.qids.map((qid, i) => {
     const q = getQuestion(qid);
     return { i, q, resp: session.answers[qid], ok: q && isCorrect(q, session.answers[qid]) };
@@ -43,6 +72,14 @@ export default function Results({ id }) {
         </div>
         <Coach key={id} kind="results" label="Analyze session" context={summary} fallback={summary} />
       </div>
+
+      {hw && (
+        <div className="card tinted hw-sent">
+          <span className="check on" aria-hidden="true">✓</span>
+          <div className="grow"><b>{t('Homework submitted')}</b><div className="muted">{t('Your teacher sees this result and every answer.')}</div></div>
+          {session.config.groupId && <button className="btn btn-ghost btn-sm" onClick={() => go('classes/' + session.config.groupId)}>{t('Back to class')}</button>}
+        </div>
+      )}
 
       {score.count < 20 || score.math == null || score.rw == null ? (
         <div className="grid g2">
@@ -102,6 +139,7 @@ export default function Results({ id }) {
                 <div className="ttl" style={{ fontSize: 14 }}>{t(skillIndex[r.q.skill].name)}</div>
                 <div className="clamp">{r.q.prompt}</div>
               </div>
+              {session.times?.[r.q.id] > 0 && <span className="muted tnum hide-sm" title={t('Time spent')}>{fmtSecs(session.times[r.q.id])}</span>}
               <span className={`chip ${r.q.difficulty} hide-sm`}>{t(r.q.difficulty)}</span>
               <span className="row-status" style={{ color: r.ok ? 'var(--good)' : 'var(--bad)' }}>
                 {r.ok ? t('Correct') : blank ? t('Omitted') : `${t('Incorrect')} (${r.q.type === 'spr' ? r.resp : String.fromCharCode(65 + Number(r.resp))})`}

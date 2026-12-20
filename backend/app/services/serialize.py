@@ -26,6 +26,7 @@ def session_out(s: TestSession) -> dict:
         "answers": {i.question_id: i.answer for i in items if i.answer is not None},
         "flagged": [i.question_id for i in items if i.flagged],
         "eliminated": {i.question_id: i.eliminated for i in items if i.eliminated},
+        "times": {i.question_id: i.time_spent for i in items if i.time_spent},
         "current": s.current, "elapsed": s.elapsed, "status": s.status, "stage": s.stage, "score": s.score,
         "startedAt": ms(s.started_at), "updatedAt": ms(s.updated_at), "finishedAt": ms(s.finished_at),
     }

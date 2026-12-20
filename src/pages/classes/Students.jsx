@@ -5,14 +5,15 @@ import Avatar from '../../components/Avatar';
 import { Empty, Err, Field, Modal, useCopy, useDebounced } from './shared';
 import { Icon } from '../../components/Icons';
 import { risksOf } from './Insights';
+import { RateText } from './Attendance';
 import { confirmDialog } from '../../components/Modal';
 
 // Roster as a spreadsheet-friendly CSV (opens in Excel / Numbers / Google Sheets).
 function exportCsv(t, group) {
-  const head = [t('Student'), t('Email'), t('Homework'), t('Accuracy'), t('Answers'), t('Latest test'), t('Best'), t('Tests'), t('Last active'), t('Active days (7)')];
+  const head = [t('Student'), t('Email'), t('Homework'), t('Attendance'), t('Absences'), t('Accuracy'), t('Answers'), t('Latest test'), t('Best'), t('Tests'), t('Last active'), t('Active days (7)')];
   const rows = group.members.map((u) => {
     const s = u.stats;
-    return [u.name, u.email, `${s.hwDone}/${s.hwTotal}`, s.accuracy ?? '', s.answers, s.latestScore ?? '', s.bestScore ?? '', s.testsDone, s.lastActive ?? '', s.daysActive7];
+    return [u.name, u.email, `${s.hwDone}/${s.hwTotal}`, s.attendance != null ? `${s.attendance}%` : '', s.absences, s.accuracy ?? '', s.answers, s.latestScore ?? '', s.bestScore ?? '', s.testsDone, s.lastActive ?? '', s.daysActive7];
   });
   const esc = (v) => { const x = String(v ?? ''); return /[",;\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
   const csv = '\ufeff' + [head, ...rows].map((r) => r.map(esc).join(',')).join('\r\n');
@@ -119,6 +120,7 @@ export default function StudentsTab({ gid, group, reload, onOpenStudent }) {
     .filter((u) => !q.trim() || `${u.name} ${u.email}`.toLowerCase().includes(q.trim().toLowerCase()))
     .slice().sort((a, b) => {
       if (sort === 'accuracy') return (a.stats.accuracy ?? 101) - (b.stats.accuracy ?? 101);
+      if (sort === 'attendance') return (a.stats.attendance ?? 101) - (b.stats.attendance ?? 101);
       if (sort === 'active') return (b.stats.lastActive || '').localeCompare(a.stats.lastActive || '');
       if (sort === 'score') return (b.stats.latestScore ?? 0) - (a.stats.latestScore ?? 0);
       return a.name.localeCompare(b.name);
@@ -136,13 +138,13 @@ export default function StudentsTab({ gid, group, reload, onOpenStudent }) {
             <div className="search-field" style={{ flex: 1, minWidth: 200 }}><Icon.search /><input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search students…')} aria-label={t('Search students…')} /></div>
             <select className="select" value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('Sort')}>
               <option value="name">{t('Sort: name')}</option><option value="accuracy">{t('Sort: lowest accuracy')}</option>
-              <option value="score">{t('Sort: latest score')}</option><option value="active">{t('Sort: recently active')}</option>
+              <option value="score">{t('Sort: latest score')}</option><option value="attendance">{t('Sort: lowest attendance')}</option><option value="active">{t('Sort: recently active')}</option>
             </select>
             <button className="btn btn-ghost" onClick={() => exportCsv(t, group)}><Icon.download />{t('Export CSV')}</button>
           </div>
           <div className="table-wrap">
             <table className="table admin-table">
-              <thead><tr><th>{t('Student')}</th><th>{t('Homework')}</th><th>{t('Accuracy')}</th><th>{t('Answers')}</th><th>{t('Latest test')}</th><th>{t('Last active')}</th><th /></tr></thead>
+              <thead><tr><th>{t('Student')}</th><th>{t('Homework')}</th><th>{t('Attendance')}</th><th>{t('Accuracy')}</th><th>{t('Answers')}</th><th>{t('Latest test')}</th><th>{t('Last active')}</th><th /></tr></thead>
               <tbody>
                 {members.map((u) => {
                   const s = u.stats;
@@ -151,6 +153,7 @@ export default function StudentsTab({ gid, group, reload, onOpenStudent }) {
                     <tr key={u.id} className="clickable" onClick={() => onOpenStudent?.(u.id)}>
                       <td><div style={{ display: 'flex', gap: 10, alignItems: 'center' }}><Avatar user={u} size={32} /><div><b>{u.name}</b><div className="muted">{u.email}</div>{risks.length > 0 && <div className="risk">{risks[0]}</div>}</div></div></td>
                       <td><span className={`chip ${s.hwTotal && s.hwDone === s.hwTotal ? 'easy' : ''}`}>{s.hwDone}/{s.hwTotal}</span></td>
+                      <td>{s.attendance != null ? <><RateText rate={s.attendance} />{s.absences > 0 && <div className="muted">{t('{n} absent', { n: s.absences })}</div>}</> : <span className="muted">—</span>}</td>
                       <td>{s.accuracy != null ? <b className="tnum" style={{ color: s.accuracy >= 75 ? 'var(--good)' : s.accuracy < 55 ? 'var(--bad)' : 'inherit' }}>{s.accuracy}%</b> : '—'}</td>
                       <td>{s.answers}</td>
                       <td>{s.latestScore ?? '—'}{s.bestScore && s.bestScore !== s.latestScore ? <span className="muted"> ({t('best')} {s.bestScore})</span> : null}</td>

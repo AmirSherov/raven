@@ -65,11 +65,23 @@ export const minutesFor = (qids) => {
   return Math.max(1, Math.round(qids.reduce((m, id) => m + (by.get(id)?.section === 'math' ? 1.6 : 1.2), 0)));
 };
 
+/** May the student see correct answers of this homework right after finishing? (mirrors the server's rule) */
+export function homeworkReveals(a) {
+  const mode = a.showAnswers || 'submit';
+  if (mode === 'never') return false;
+  if (mode === 'due') return !!a.dueAt && Date.now() >= a.dueAt;
+  return true;
+}
+
 /** Run the question set attached to a homework assignment; finishing it auto-submits the homework. */
 export function startHomework(a, groupId) {
   const p = a.practice;
   if (!p?.qids?.length) return false;
-  return launch(a.title, p.qids, { mode: 'homework', assignmentId: a.id, groupId: groupId ?? a.groupId, minutes: p.minutes || null, timed: !!p.minutes });
+  const full = p.kind === 'full' || p.kind === 'half';
+  return launch(a.title, p.qids, {
+    mode: 'homework', assignmentId: a.id, groupId: groupId ?? a.groupId, minutes: p.minutes || null, timed: !!p.minutes,
+    reveal: homeworkReveals(a), ...(full ? { section: 'full' } : {}),
+  });
 }
 
 // ---------- diagnostic ----------

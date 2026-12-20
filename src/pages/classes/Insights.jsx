@@ -15,6 +15,7 @@ export function risksOf(t, s, overdue = 0) {
   if (idle >= 7) out.push(idle === Infinity ? t('Never practiced') : t('Inactive {n} days', { n: idle }));
   if (overdue > 0) out.push(t('{n} overdue', { n: overdue }));
   if (s.accuracy != null && s.answers >= 20 && s.accuracy < 55) out.push(t('Accuracy {n}%', { n: s.accuracy }));
+  if (s.attendance != null && s.lessonsMarked >= 3 && s.attendance < 75) out.push(t('Attendance {n}%', { n: s.attendance }));
   if (s.hwTotal >= 2 && s.hwDone / s.hwTotal < 0.5) out.push(t('Homework {a}/{b}', { a: s.hwDone, b: s.hwTotal }));
   return out;
 }
