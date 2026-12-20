@@ -10,7 +10,7 @@ import ChatList from './ChatList';
 import Markdown from './Markdown';
 import { compressImage, streamPost } from './stream';
 import './tutor.css';
-import Actions, { shortcuts } from './Actions';
+import Actions, { shortcuts, Steps } from './Actions';
 import { Modal, confirmDialog } from '../../components/Modal';
 
 const MODES = [
@@ -66,6 +66,13 @@ function Attachment({ src, onZoom }) {
     return () => { ctrl.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [src]);
   return url && <button onClick={() => onZoom(url)}><img src={url} alt={t('Attached image')} loading="lazy" /></button>;
+}
+
+function Elapsed({ since }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
+  const sec = Math.max(0, Math.floor((now - (since || now)) / 1000));
+  return sec >= 2 ? <time className="tu-elapsed">{sec}s</time> : null;
 }
 
 function Message({ m, isLast, busy, onRegenerate, onZoom, onReuse, title }) {
@@ -213,7 +220,7 @@ export default function Tutor({ id, query }) {
   // Stick to the bottom while the answer streams, unless the student scrolled up.
   const onScroll = () => { const el = logRef.current; if (el) setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 140); };
   const toBottom = (smooth) => logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
-  useEffect(() => { if (atBottom) toBottom(false); }, [messages.length, stream?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (atBottom) toBottom(false); }, [messages.length, stream?.phase, stream?.steps?.length, stream?.answer]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setAtBottom(true); requestAnimationFrame(() => toBottom(false)); }, [chat?.id]);
 
   // Auto-grow the composer.
@@ -249,8 +256,17 @@ export default function Tutor({ id, query }) {
     if (ev.type === 'user') setMessages((ms) => ms.map((m) => (m.pending ? ev.message : m)));
     else if (ev.type === 'title') { chatRef.current = { ...chatRef.current, title: ev.title }; setChat((c) => (c && c.id === cid ? { ...c, title: ev.title } : c)); setChats((l) => (l || []).map((c) => (c.id === cid ? { ...c, title: ev.title } : c))); }
     else if (ev.type === 'removed') setMessages((ms) => ms.filter((m) => m.id !== ev.id));
-    else if (ev.type === 'step') setStream({ phase: ev.name });
-    else if (ev.type === 'start') setStream({ phase: 'writing' });
+    else if (ev.type === 'step') setStream((st) => ({ ...st, phase: ev.name === 'tool' ? 'tool' : 'thinking', steps: ev.name === 'tool' ? [...(st?.steps || []), { tool: ev.tool, args: ev.args, running: true }] : st?.steps || [] }));
+    else if (ev.type === 'say') setStream((st) => ({ ...st, steps: [...(st?.steps || []), { say: ev.text }] }));
+    else if (ev.type === 'tool_done') setStream((st) => {
+      const steps = [...(st?.steps || [])];
+      const i = steps.findIndex((x) => x.running && x.tool === ev.tool);
+      if (i >= 0) steps[i] = { ...steps[i], running: false, summary: ev.summary, ok: ev.ok };
+      return { ...st, steps };
+    });
+    else if (ev.type === 'answer') setStream((st) => ({ ...st, phase: 'writing', answer: (st?.answer || '') + ev.text }));
+    else if (ev.type === 'answer_reset') setStream((st) => ({ ...st, answer: '' }));
+    else if (ev.type === 'start') setStream((st) => ({ ...st, phase: st?.phase === 'writing' ? 'writing' : 'thinking' }));
     else if (ev.type === 'error') setError(errorText(t, { message: ev.message }));
     else if (ev.type === 'done') {
       setMessages((ms) => [...ms.filter((m) => m.id !== ev.message.id), ev.message]);
@@ -262,7 +278,7 @@ export default function Tutor({ id, query }) {
   const run = async (cid, path, body) => {
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    setStream({ phase: 'waiting' }); setError('');
+    setStream({ phase: 'waiting', steps: [], answer: '', since: Date.now() }); setError('');
     try {
       await streamPost(path, body, handleEvent(cid), ctrl.signal);
     } catch (e) {
@@ -355,7 +371,7 @@ export default function Tutor({ id, query }) {
       onDragOver={(e) => e.preventDefault()}
       onDragLeave={(e) => { if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget)) setDragging(false); }}
       onDrop={(e) => { e.preventDefault(); setDragging(false); attach(e.dataTransfer.files); }}>
-      <Modal variant="drawer" size="sm" open={drawer} onClose={() => setDrawer(false)} title={t('Chats')}>
+      <Modal variant="drawer" size="sm" className="tu-drawer" open={drawer} onClose={() => setDrawer(false)} title={t('Chats')}>
         <ChatList chats={chats} activeId={chat?.id} query={listQuery} onQuery={setListQuery} onNew={newChat} onOpen={(cid) => { setDrawer(false); go('tutor/' + cid); }}
           onRename={rename} onPin={pin} onDelete={remove} loading={!chats} />
       </Modal>
@@ -385,10 +401,15 @@ export default function Tutor({ id, query }) {
               <div className="tu-row assistant">
                 <RavenAvatar />
                 <div className="tu-answer">
-                  <div className="tu-thinking" role="status"><span /><span /><span /><em>
-                    {stream.phase === 'writing' ? (ru ? 'Готовлю объяснение…' : 'Preparing your explanation…') :
-                      stream.phase === 'routing' ? (ru ? 'Подбираю действия…' : 'Choosing study tools…') : t('Thinking…')}
-                  </em></div>
+                  <b className="tu-byline">Raven</b>
+                  <Steps steps={stream.steps} live />
+                  {stream.answer
+                    ? <div className="tu-live-answer"><Markdown text={stream.answer} /></div>
+                    : <div className="tu-thinking" role="status"><span /><span /><span /><em>
+                      {stream.phase === 'tool' ? (ru ? 'Смотрю данные…' : 'Reading your data…') :
+                        stream.steps?.length ? (ru ? 'Думаю над следующим шагом…' : 'Working out the next step…') : t('Thinking…')}
+                      {' '}<Elapsed since={stream.since} />
+                    </em></div>}
                 </div>
               </div>
             )}

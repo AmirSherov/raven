@@ -6,6 +6,7 @@ Providers (any subset can be configured; they are tried in this order):
   groq, openrouter, nvidia   OpenAI-compatible APIs with free tiers
 A provider is abandoned only before it has produced any text; after that, failures end the answer.
 """
+import asyncio
 import json
 import re
 import time
@@ -19,7 +20,11 @@ from ..config import get_settings
 
 PROMPTS = json.loads((Path(__file__).parent / "tutor_prompts.json").read_text(encoding="utf-8"))
 TOTAL_BUDGET_S = 90.0
-FIRST_TOKEN_TIMEOUT_S = 35.0
+RATE_RETRIES, RATE_BACKOFF_S = 2, 1.5
+RATE_COOLDOWN_S = 120.0  # a model still rate-limited after retries is tried last for this long
+INLINE_SYSTEM = {"Yqcloud"}  # g4f providers that drop the system role: the instructions go into the first user turn
+_cooldown: dict[str, float] = {}
+FIRST_TOKEN_TIMEOUT_S = 20.0  # reasoning models stream thoughts within ~1-2 s, so silence this long means a stuck backend
 
 ENDPOINTS = {
     "groq": "https://api.groq.com/openai/v1/chat/completions",
@@ -29,7 +34,8 @@ ENDPOINTS = {
 NAMES = {"g4f": "Raven Free (gpt4free)", "gemini": "Google Gemini", "groq": "Groq", "openrouter": "OpenRouter", "nvidia": "NVIDIA NIM"}
 
 # Answers some free backends return instead of a real reply.
-JUNK = re.compile(r"(sign up and repeat your request|<audio\b|rate limit exceeded|you have reached your|please log ?in|captcha)", re.I)
+JUNK = re.compile(r"(sign up and repeat your request|зарегистрируйтесь и повторите|<audio\b|rate limit exceeded|you have reached your|"
+                  r"please log ?in|captcha|<\|tool_call|the agent stopped after \d+ step)", re.I)
 
 
 class ProviderError(Exception):
@@ -170,8 +176,20 @@ async def _stream_openai(client: httpx.AsyncClient, p: Provider, model: str, sys
     headers = {"Authorization": f"Bearer {p.key}"}
     body: dict = {"model": model, "temperature": 0.4, "max_tokens": 3000, "stream": True}
     if p.id == "g4f":
+        # "model@Provider" pins a g4f provider. Without a pin g4f may pick providers that drive a visible
+        # browser (e.g. DeepInfra opens Chrome on the host to pass a Turnstile check), which is slow and intrusive.
+        name, _, pinned = model.partition("@")
+        body["model"] = name
+        if pinned:
+            body["provider"] = pinned
         # gpt4free takes images as a separate list of [data_url, file_name]; send those of the latest turn that has any.
         body["messages"] = _openai_messages(system, turns, inline_images=False)
+        if pinned in INLINE_SYSTEM:
+            chat = body["messages"]
+            first = next((i for i, m in enumerate(chat) if m["role"] == "user"), None)
+            if first is not None:
+                chat[first] = {"role": "user", "content": f"INSTRUCTIONS:\n{system}\n\nSTUDENT MESSAGE:\n{chat[first]['content']}"}
+                body["messages"] = [m for m in chat if m["role"] != "system"]
         latest = next((t.images for t in reversed(turns) if t.role == "user" and t.images), [])
         if latest:
             body["images"] = [[u, f"image{i + 1}.jpg"] for i, u in enumerate(latest)]
@@ -244,8 +262,14 @@ async def stream_answer(turns: list[Turn], system: str, prefer: str | None = Non
     errors: list[str] = []
     timeout = httpx.Timeout(connect=10.0, read=FIRST_TOKEN_TIMEOUT_S, write=30.0, pool=10.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
+        now = time.monotonic()
         for p in order:
-            for model in p.models:
+            # Models that are cooling down after rate limits go last, so a throttled favourite costs no time.
+            queue = sorted(p.models, key=lambda m: _cooldown.get(f"{p.id}:{m}", 0) > now)
+            retries = 0
+            queue_head = queue[0] if queue else None
+            while queue:
+                model = queue.pop(0)
                 if deadline - time.monotonic() < 5:
                     errors.append(f"{p.name}: skipped (out of time)")
                     break
@@ -265,7 +289,7 @@ async def stream_answer(turns: list[Turn], system: str, prefer: str | None = Non
                             if JUNK.search(buffered):
                                 raise ProviderError(f"{p.name} ({model}): unusable answer")
                             started = True
-                            yield {"type": "start", "provider": p.id, "model": model}
+                            yield {"type": "start", "provider": p.id, "model": model.split("@")[0]}
                             chunk, buffered = buffered, ""
                         ev = out.feed(chunk)
                         if ev:
@@ -274,7 +298,7 @@ async def stream_answer(turns: list[Turn], system: str, prefer: str | None = Non
                         if not buffered.strip() or JUNK.search(buffered):
                             raise ProviderError(f"{p.name} ({model}): empty answer")
                         started = True
-                        yield {"type": "start", "provider": p.id, "model": model}
+                        yield {"type": "start", "provider": p.id, "model": model.split("@")[0]}
                         ev = out.feed(buffered)
                         if ev:
                             yield ev
@@ -291,4 +315,14 @@ async def stream_answer(turns: list[Turn], system: str, prefer: str | None = Non
                     errors.append(msg if msg.startswith(p.name) else f"{p.name} ({model}): {msg}")
                     if isinstance(e, ProviderError) and e.status in (401, 402, 403):
                         break  # bad key: other models of this provider will fail too
+                    primary = p is order[0] and model == queue_head and _cooldown.get(f"{p.id}:{model}", 0) <= time.monotonic()
+                    if (isinstance(e, ProviderError) and e.status == 429 and primary and retries < RATE_RETRIES
+                            and deadline - time.monotonic() > 15):
+                        # Free tiers rate-limit short bursts (an agent makes several calls in a row): wait a moment
+                        # and retry the best model before falling back to weaker or throttled ones.
+                        retries += 1
+                        await asyncio.sleep(RATE_BACKOFF_S * retries)
+                        queue.insert(0, model)
+                    elif isinstance(e, ProviderError) and e.status == 429:
+                        _cooldown[f"{p.id}:{model}"] = time.monotonic() + RATE_COOLDOWN_S
     raise ProviderError(" | ".join(errors) or "No provider answered", 502)

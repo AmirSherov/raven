@@ -26,6 +26,49 @@ export function shortcuts(ru) {
   ];
 }
 
+const STEPS = {
+  profile: ['Checking your profile', 'Смотрю твой профиль'],
+  skill_stats: ['Analyzing your skills', 'Анализирую навыки'],
+  progress: ['Analyzing your progress', 'Анализирую прогресс'],
+  mistakes: ['Reviewing your mistakes', 'Смотрю твои ошибки'],
+  search_questions: ['Searching the question bank', 'Ищу задания в банке'],
+  questions: ['Picking questions', 'Подбираю задания'],
+  question: ['Opening a question', 'Открываю задание'],
+  saved: ['Checking saved questions', 'Смотрю сохранённые задания'],
+  plan: ['Reading your study plan', 'Смотрю твой план'],
+  tests: ['Checking practice tests', 'Смотрю пробные тесты'],
+  schedule: ['Checking your schedule', 'Смотрю расписание'],
+  resume: ['Finding your unfinished test', 'Ищу незаконченный тест'],
+  show_questions: ['Building a practice set', 'Собираю подборку'],
+  show_test: ['Picking a test', 'Подбираю тест'],
+  draft_plan: ['Drafting a plan', 'Готовлю черновик плана'],
+  show_schedule: ['Showing your schedule', 'Показываю расписание'],
+  show_progress: ['Summarizing your progress', 'Собираю прогресс'],
+  resume_test: ['Finding your unfinished test', 'Ищу незаконченный тест'],
+};
+
+export function stepLabel(step, ru) {
+  const pair = STEPS[step.tool];
+  const base = pair ? pair[ru ? 1 : 0] : step.tool;
+  const a = step.args || {};
+  const detail = [a.skill, a.difficulty, a.section, a.status && a.status !== 'any' && a.status, a.text && `“${a.text}”`, a.preset].filter(Boolean).join(' · ');
+  return detail ? `${base}: ${detail}` : base;
+}
+
+export function Steps({ steps, live }) {
+  const t = useT();
+  const ru = t.lang === 'ru';
+  if (!steps?.length) return null;
+  const tools = steps.filter(s => s.tool).length;
+  const list = <ol className="tu-steps">{steps.map((s, i) => s.say
+    ? <li key={i} className="say">{s.say}</li>
+    : <li key={i} className={s.running ? 'live' : s.ok === false ? 'fail' : ''}>
+      <span>{stepLabel(s, ru)}</span>{s.summary && s.ok !== false && <small>{s.summary}</small>}
+    </li>)}</ol>;
+  if (live) return list;
+  return <details className="tu-trace"><summary>{ru ? `Как я это нашёл · шагов: ${tools}` : `How I found this · ${tools} step${tools === 1 ? '' : 's'}`}</summary>{list}</details>;
+}
+
 function Draft({ settings }) {
   const t = useT();
   const ru = t.lang === 'ru';
@@ -137,6 +180,11 @@ function Result({ card }) {
 }
 
 export default function Actions({ cards }) {
-  if (!cards?.length) return null;
-  return <div className="tu-results">{cards.map((card, i) => <div className="tu-result" key={i}><Result card={card} /></div>)}</div>;
+  const shown = (cards || []).filter(c => c.name !== 'trace');
+  const trace = (cards || []).find(c => c.name === 'trace');
+  if (!shown.length && !trace) return null;
+  return <>
+    {trace && <Steps steps={trace.steps} />}
+    {shown.length > 0 && <div className="tu-results">{shown.map((card, i) => <div className="tu-result" key={i}><Result card={card} /></div>)}</div>}
+  </>;
 }

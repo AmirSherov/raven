@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useT } from '../../i18n';
 import { Icon } from '../../components/Icons';
 
@@ -15,18 +16,55 @@ function bucket(c, now) {
 }
 const ORDER = ['Pinned', 'Today', 'Yesterday', 'Previous 7 days', 'Previous 30 days', 'Older'];
 
+// The options menu lives in a portal with fixed positioning, so the scrolling list never clips it.
+function Menu({ anchor, onClose, children }) {
+  const ref = useRef(null);
+  const [pos, setPos] = useState(null);
+  useLayoutEffect(() => {
+    const r = anchor.getBoundingClientRect();
+    const h = ref.current?.offsetHeight || 140;
+    const below = window.innerHeight - r.bottom;
+    const top = below >= h + 12 ? r.bottom + 4 : Math.max(8, r.top - h - 4);
+    setPos({ top, right: Math.max(8, window.innerWidth - r.right) });
+  }, [anchor]);
+  useEffect(() => {
+    const close = () => onClose();
+    const key = (e) => {
+      const items = [...(ref.current?.querySelectorAll('button') || [])];
+      const i = items.indexOf(document.activeElement);
+      if (e.key === 'Escape' || e.key === 'Tab') {
+        e.preventDefault(); e.stopPropagation(); onClose(); anchor.focus();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+      }
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [anchor, onClose]);
+  useEffect(() => { if (pos) ref.current?.querySelector('button')?.focus({ preventScroll: true }); }, [pos]);
+  return createPortal(
+    <div ref={ref} className="tu-menu" role="menu" style={pos ? { top: pos.top, right: pos.right } : { visibility: 'hidden' }}
+      onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>{children}</div>,
+    document.body,
+  );
+}
+
 function Item({ c, active, onOpen, onRename, onPin, onDelete }) {
   const t = useT();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(c.title);
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState(null); // the "more" button the menu is anchored to
+  const closeMenu = useRef(() => setMenu(null)).current;
   useEffect(() => setTitle(c.title), [c.title]);
-  useEffect(() => {
-    if (!menu) return undefined;
-    const close = () => setMenu(false);
-    window.addEventListener('click', close);
-    return () => window.removeEventListener('click', close);
-  }, [menu]);
   const commit = () => { setEditing(false); if (title.trim() && title.trim() !== c.title) onRename(title.trim()); else setTitle(c.title); };
   if (editing) {
     return (
@@ -37,18 +75,19 @@ function Item({ c, active, onOpen, onRename, onPin, onDelete }) {
     );
   }
   return (
-    <div className={`tu-item ${active ? 'active' : ''}`}>
+    <div className={`tu-item ${active ? 'active' : ''} ${menu ? 'menu-open' : ''}`}>
       <button className="tu-item-main" onClick={onOpen} title={c.title}>
         {c.questionId && <span className="tu-q-dot" title={t('About a question from the bank')}>Q</span>}
         <span className="tu-item-title">{c.title}</span>
       </button>
-      <button className="tu-item-more" aria-label={t('Chat options')} onClick={(e) => { e.stopPropagation(); setMenu(!menu); }}><Icon.more width="16" height="16" /></button>
+      <button className="tu-item-more" aria-label={t('Chat options')} aria-haspopup="menu" aria-expanded={!!menu}
+        onClick={(e) => { e.stopPropagation(); setMenu(menu ? null : e.currentTarget); }}><Icon.more width="16" height="16" /></button>
       {menu && (
-        <div className="tu-menu" onClick={(e) => e.stopPropagation()}>
-          <button onClick={() => { setMenu(false); onPin(); }}>{c.pinned ? t('Unpin') : t('Pin')}</button>
-          <button onClick={() => { setMenu(false); setEditing(true); }}>{t('Rename')}</button>
-          <button className="danger" onClick={() => { setMenu(false); onDelete(); }}>{t('Delete')}</button>
-        </div>
+        <Menu anchor={menu} onClose={closeMenu}>
+          <button role="menuitem" onClick={() => { setMenu(null); onPin(); }}>{c.pinned ? t('Unpin') : t('Pin')}</button>
+          <button role="menuitem" onClick={() => { setMenu(null); setEditing(true); }}>{t('Rename')}</button>
+          <button role="menuitem" className="danger" onClick={() => { setMenu(null); onDelete(); }}>{t('Delete')}</button>
+        </Menu>
       )}
     </div>
   );

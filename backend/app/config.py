@@ -34,16 +34,21 @@ class Settings(BaseSettings):
 
     # AI tutor providers (any one is enough; all are free). They are tried in this order, falling back on failure.
     # gpt4free (https://github.com/xtekky/gpt4free): an OpenAI-compatible gateway to free models, no keys needed.
-    # docker compose runs it as the "g4f" service; models are tried left to right.
+    # docker compose runs it as the "g4f" service; models are tried left to right, "model@Provider" pins a provider.
+    # Chosen by benchmarking every g4f model without keys (Dec 2026): nemotron on KiloCode is the steadiest (~3 s a
+    # step), smart and follows the agent's tool protocol; it is pinned because g4f's other nemotron provider (DeepInfra)
+    # opens a visible Chrome window on the host. Yqcloud (gpt-4, 3-5 s a step) is the keyless fallback; Gemini gets
+    # throttled per IP. OpenRouter's free models are smart but slow (10-70 s a step) and capped at 50 requests a day, so
+    # with OPENROUTER_API_KEY set they are only the last resort.
     g4f_base_url: str | None = None  # e.g. http://g4f:8080/v1
-    g4f_models: str = "gemini-auto,auto"
+    g4f_models: str = "nemotron-3.5-super-vl@KiloCode,gpt-4@Yqcloud,gemini-3.5-flash-thinking@Gemini"
     g4f_api_key: str | None = None
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-flash-latest"
     groq_api_key: str | None = None
     groq_model: str = "qwen/qwen3.6-27b"
     openrouter_api_key: str | None = None
-    openrouter_model: str = "nvidia/nemotron-3.5-super-vl:free,google/gemma-4-31b-it:free,openrouter/free"
+    openrouter_model: str = "nvidia/nemotron-3.5-super-vl:free,z-ai/glm-5.3:free"
     nvidia_api_key: str | None = None
     nvidia_model: str = "nvidia/nemotron-3.5-super-vl-120b-a12b"
     nvidia_text_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
