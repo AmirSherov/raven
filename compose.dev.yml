@@ -1,0 +1,42 @@
+# Local development. Run npm run build first. Only Raven is exposed on localhost.
+name: raven-dev
+services:
+  raven:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+      target: runtime
+    image: raven-local-runtime
+    environment:
+      ENV: development
+      PYTHONDONTWRITEBYTECODE: "1"
+      DATA_DIR: /data
+      G4F_BASE_URL: http://g4f:8080/v1
+    ports:
+      - "127.0.0.1:${RAVEN_DEV_PORT:-8175}:8000"
+    volumes:
+      - ./backend/app:/srv/app:ro
+      - ./backend/seed:/srv/seed:ro
+      - ./dist:/srv/static:ro
+      - dev-data:/data
+    depends_on:
+      - g4f
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=4)"]
+      interval: 15s
+      start_period: 10s
+      timeout: 6s
+    security_opt:
+      - no-new-privileges:true
+  g4f:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+      target: gateway
+    image: raven-local-gateway
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  dev-data:

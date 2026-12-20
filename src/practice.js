@@ -16,9 +16,9 @@ function freshFirst(pool, n, attempts) {
 }
 
 /** Weakest skills first (accuracy with a confidence prior), as [{ id, pct, attempted }]. */
-export function weakSkills(attempts, { section } = {}) {
+export function weakSkills(attempts, { section, domains } = {}) {
   const st = skillStats(attempts);
-  const skills = [...new Set(allQuestions().filter((q) => !section || section === 'all' || q.section === section).map((q) => q.skill))];
+  const skills = [...new Set(allQuestions().filter((q) => (!section || section === 'all' || q.section === section) && (!domains || domains.includes(q.domain))).map((q) => q.skill))];
   return skills.map((id) => {
     const v = st[id] || { attempted: 0, correct: 0 };
     // Bayesian-ish: unseen skills sit at 60% so they get explored but proven-weak skills come first.
@@ -31,9 +31,9 @@ export function weakSkills(attempts, { section } = {}) {
  * Smart drill: spreads `count` questions over the 3 weakest skills (half / third / rest),
  * picking difficulty one notch above what the student handles in each skill.
  */
-export function smartQids(count = 10, { section = 'all' } = {}) {
+export function smartQids(count = 10, { section = 'all', domains } = {}) {
   const { attempts } = getState();
-  const weak = weakSkills(attempts, { section }).slice(0, 3);
+  const weak = weakSkills(attempts, { section, domains }).slice(0, 3);
   if (!weak.length) return [];
   const shares = weak.length === 1 ? [count] : weak.length === 2 ? [Math.ceil(count * 0.6), Math.floor(count * 0.4)] : [Math.ceil(count / 2), Math.ceil(count / 3)];
   if (weak.length === 3) shares.push(count - shares[0] - shares[1]);

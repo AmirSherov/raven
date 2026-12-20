@@ -1,0 +1,158 @@
+/* Study pages inherit the original Raven graphite palette in both themes. */
+.rv-dashboard, .skills-page, .rv-subjects { --link: var(--accent-ink); }
+.app .card { border: 1px solid var(--hairline); }
+.app .page { max-width: 1260px; }
+.app .btn, .coach-trigger { min-height: 42px; }
+.app .btn-sm { min-height: 34px; }
+.btn-primary { background-color: var(--accent); }
+.app .eyebrow, .brand-name span, .tab.active { color: var(--accent-ink); }
+.brand-name, .brand-name span { font-size: 21px; font-weight: 750; letter-spacing: -.045em; }
+.brand-mark svg { width: 30px; height: 30px; }
+.nav-section { text-transform: uppercase; font-size: 10.5px; letter-spacing: .115em; padding: 20px 12px 8px; }
+.nav-btn { color: var(--text-2); min-height: 42px; margin-bottom: 2px; }
+.nav-btn.active, .coach-trigger { background: var(--accent-soft); color: var(--accent-2); }
+.nav-btn.active svg { color: var(--accent-ink); }
+.nav-search { border: 1px solid var(--hairline); background: var(--surface); color: var(--text-2); min-height: 38px; margin-bottom: 2px; }
+.sidebar .score-mini { margin-top: 20px; }
+.sidebar-foot { border-top: 1px solid var(--hairline); }
+@media (min-width:1070px) {
+  .sidebar { padding: 24px 15px 16px; }
+  .sidebar .brand { padding-bottom: 22px; }
+  .sidebar-scroll { scrollbar-width: thin; scrollbar-color: var(--hairline) transparent; }
+}
+.rv-header, .rv-date, .rv-heading, .rv-daily, .rv-subject, .rv-focus-actions, .rv-kicker, .rv-info, .rv-coach h2, .rv-metrics span, .skill-actions, .coach-status, .rv-dashboard .section-link {
+  display: flex; align-items: center; gap: 10px;
+}
+.rv-header, .rv-heading { justify-content: space-between; }
+.rv-header { margin-bottom: 26px; }
+.rv-header p { color: var(--text-2); font-size: 14px; margin: 0 0 7px; }
+.rv-header h1 { font-size: clamp(30px, 2.6vw, 40px); letter-spacing: -.04em; overflow-wrap: anywhere; }
+.rv-header h1 span { color: var(--accent-ink); }
+.rv-date { text-align: left; background: none; border: none; cursor: pointer; color: var(--text); font-size: 14px; padding: 4px; flex: none; gap: 12px; }
+.rv-date svg, .rv-icon { width: 44px; height: 44px; padding: 11px; background: var(--accent-soft); color: var(--accent-ink); border-radius: 13px; }
+.rv-header small, .rv-subject small, .rv-metrics small { display: block; color: var(--text-2); font-size: 13px; font-weight: 400; margin-top: 4px; letter-spacing: normal; }
+.rv-columns { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(282px, 1fr); gap: 20px; }
+.rv-focus {
+  position: relative; isolation: isolate; overflow: hidden; background: #121212;
+  color: white; padding: clamp(22px, 2.4vw, 36px); min-height: 248px; border-radius: var(--radius);
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+}
+.rv-focus::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, #090909ed, #11111180 46%, transparent 72%), url('./assets/raven-dusk.webp') 65% 23% / cover;
+  filter: grayscale(1); box-shadow: inset 0 0 0 1px #ffffff22; border-radius: inherit;
+}
+.rv-kicker { font-weight: 700; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: #ddd; gap: 7px; }
+.rv-kicker svg, .rv-info svg { width: 17px; height: 17px; }
+.rv-focus h2 { margin: 13px 0 9px; font-size: clamp(25px, 2.2vw, 35px); line-height: 1.11; letter-spacing: -.035em; max-width: 64%; text-wrap: balance; overflow-wrap: anywhere; }
+.rv-info { color: #eee; font-size: 14px; font-weight: 500; gap: 7px; }
+.rv-focus-actions { margin-top: 28px; flex-wrap: wrap; }
+.rv-focus-actions .btn-primary { min-height: 44px; background: #f5f5f7; color: #000; }
+.rv-focus-actions .btn-primary:hover:not(:disabled) { background: #dedede; }
+.rv-focus-actions .btn-plain, .rv-focus-actions .btn-plain:hover:not(:disabled) { color: white; }
+.rv-coach { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; background: var(--surface); }
+.app .rv-coach { border-color: var(--accent-line); padding: clamp(20px, 2vw, 28px); }
+.rv-coach h2 { font-size: 19px; margin: 0; letter-spacing: -.025em; }
+.rv-coach h2 svg { width: 26px; height: 26px; color: var(--accent-ink); fill: currentColor; }
+.rv-coach p { font-size: 15px; line-height: 1.55; margin: 14px 0 20px; color: var(--text-2); flex: 1; }
+.coach-trigger { border: 1px solid var(--accent-line); white-space: normal; }
+.coach-trigger:hover { background: var(--accent-line); }
+.rv-coach .coach-trigger { width: 100%; }
+.hint-action { margin-top: 18px; }
+.coach-status { font-size: 14px; color: var(--text-2); }
+.coach-status .spinner { width: 20px; height: 20px; }
+.coach-fallback { background: var(--accent-soft); padding: 16px; border-radius: 12px; line-height: 1.55; }
+.ui-modal .tu-md { line-height: 1.65; overflow-wrap: anywhere; }
+.rv-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 21px 0; margin: 20px 0 30px; }
+.rv-metrics > div { padding: 0 clamp(16px, 2vw, 30px); }
+.rv-metrics > div + div { border-left: 1px solid var(--hairline); }
+.rv-metrics span { font-size: 14px; color: var(--text-2); font-weight: 500; gap: 8px; }
+.rv-metrics svg { width: 19px; height: 19px; color: var(--text); }
+.rv-metrics b { display: block; font-size: 29px; line-height: 1.15; letter-spacing: -.04em; margin: 9px 0 5px; }
+.rv-metrics b small { display: inline; font-size: 15px; }
+.rv-metrics small { font-size: 12px; }
+.rv-heading { margin-bottom: 15px; }
+.rv-heading h2 { font-size: 21px; letter-spacing: -.03em; margin: 0; }
+.rv-dashboard .section-link { font-size: 14px; gap: 4px; }
+.rv-dashboard .section-link svg { width: 16px; height: 16px; }
+.rv-subjects { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 18px; }
+.rv-subject { cursor: pointer; color: var(--text); text-align: left; gap: 14px; padding: 22px; transition: background-color .2s, border-color .2s; }
+.rv-subject .rv-icon { background: var(--accent-soft); color: var(--accent-ink); flex: none; padding: 10px; width: 48px; height: 48px; }
+.rv-icon svg { width: 100%; height: 100%; }
+.rv-subject b { font-size: 18px; letter-spacing: -.02em; }
+.rv-subject > svg { width: 19px; color: var(--text-2); flex: none; }
+.rv-subject:hover { border-color: var(--accent-ink); background: var(--surface-2); }
+.rv-lower { margin: 26px 0 20px; }
+.rv-stack { display: grid; align-content: start; gap: 18px; min-width: 0; }
+.rv-stack .card-head { margin-bottom: 14px; flex-wrap: wrap; }
+.rv-stack .card h3 { margin: 0; }
+.rv-stack .row { font-size: 14px; }
+.rv-daily { margin-bottom: 16px; gap: 16px; font-size: 15px; }
+.rv-daily .muted { margin-top: 3px; }
+.rv-bars { display: flex; gap: 6px; height: 130px; margin: 15px 0 48px; border-bottom: 1px solid var(--hairline); background: repeating-linear-gradient(to top, transparent 0 31px, var(--hairline) 31px 32px); }
+.rv-bars div { flex: 1; position: relative; min-width: 0; }
+.rv-bars i { display: block; background: var(--accent-3); border-radius: 4px 4px 0 0; position: absolute; bottom: 0; width: 100%; }
+.rv-bars small { position: absolute; top: 105%; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--text-2); }
+.skill-actions { flex-wrap: wrap; }
+.skill-actions .input { flex: 1; min-width: 160px; }
+.skill-actions .select { width: auto; }
+.skill-tile { display: flex; flex-direction: column; }
+.skill-tile p { margin: 0 0 18px; line-height: 1.5; color: var(--text-2); font-size: 15px; flex: 1; }
+.skill-tile .card-head { align-items: flex-start; flex-wrap: wrap; }
+.skill-tile .chip { color: var(--accent-ink); }
+@media(max-width:1160px) {
+  .rv-columns { gap: 14px; }
+  .rv-subjects { gap: 12px; }
+  .rv-subject { padding: 17px 14px; gap: 10px; }
+  .rv-subject .rv-icon { width: 40px; height: 40px; padding: 9px; }
+}
+@media(max-width:800px) {
+  .rv-columns, .rv-subjects { grid-template-columns: minmax(0,1fr); }
+  .rv-focus { min-height: 220px; }
+  .rv-metrics { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 20px 0; padding: 18px 0; margin: 14px 0 23px; }
+  .rv-metrics > div:nth-child(3) { border-left: 0; }
+  .rv-coach p { margin: 8px 0 14px; }
+  .rv-coach .coach-trigger { width: auto; }
+  .rv-header { margin-bottom: 18px; }
+  .rv-stack .section-link, .rv-heading .section-link { min-height: 38px; }
+  .rv-stack .task { flex-wrap: wrap; }
+  .rv-stack .task .grow { min-width: 120px; }
+}
+@media(max-width:600px) {
+  .rv-header { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .rv-header p, .rv-date small { display: none; }
+  .rv-date { padding: 4px 0; gap: 6px; font-size: 13px; color: var(--text-2); }
+  .rv-date svg { width: 16px; height: 16px; padding: 0; background: none; }
+  .rv-focus { padding: 20px; }
+  .rv-focus h2 { max-width: 66%; font-size: 24px; }
+  .rv-kicker { font-size: 10px; }
+  .rv-heading h2 { font-size: 18px; }
+  .rv-heading .section-link { font-size: 12px; }
+  .rv-focus-actions { gap: 4px; }
+  .rv-info { font-size: 13px; }
+  .rv-metrics span { font-size: 13px; }
+  .rv-metrics b { font-size: 24px; }
+  .rv-subject { padding: 15px 18px; }
+  .skill-actions .btn { padding: 0 12px; }
+  .skill-actions input { font-size: 16px; }
+  .app .row:has(.row-status) { flex-wrap: wrap; }
+  .app .row:has(.row-status) .grow { min-width: 145px; }
+}
+
+.rv-subject .grow { flex: 1; }
+.rv-five { background: none; border: 0; cursor: pointer; color: var(--link); font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; padding: 0 0 14px; min-height: 40px; }
+.rv-five svg { width: 16px; }
+.rv-five:hover { text-decoration: underline; }
+.rv-coach:has(.rv-five) p { margin-bottom: 6px; }
+@media(max-width:600px) {
+  .rv-focus::before { background-position: 63% center; }
+  .rv-coach .coach-trigger { width: 100%; }
+  .rv-date span { text-align: left; }
+}
+
+.rv-trend .card-head { flex-wrap: wrap; gap: 10px; }
+.rv-trend .metric-tabs button { min-width: 0; white-space: normal; }
+.rv-trend .chart { max-height: 280px; }
+
+.app .wg-task.k-rw, .app .wg-task.k-math, .app .wg-task.k-test { border-left-color: var(--accent-3); }
+.rv-dashboard .section-link:hover, .rv-five:hover { text-decoration: underline; }

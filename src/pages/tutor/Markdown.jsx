@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
+import './tutor.css';
 
 // Models write math as \( \) and \[ \] as often as $ $; normalise to what remark-math understands.
 function normalizeMath(s) {
@@ -28,7 +29,8 @@ function CodeBlock({ children, className }) {
 }
 
 const components = {
-  a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
+  img: () => null,
+  a: ({ children }) => <span>{children}</span>,
   table: ({ children }) => <div className="tu-table"><table>{children}</table></div>,
   code: ({ inline, className, children }) => (inline || !String(children).includes('\n') && !className
     ? <code className="tu-inline-code">{children}</code>

@@ -6,8 +6,8 @@ export const COPY = {
     hero: {
       chip: 'Bluebook-style digital SAT practice',
       h1a: "Practice like it's ", h1b: 'test day.',
-      sub: 'Full-length digital SAT tests with real 400–1600 scaled scoring, a {q}-question bank and an AI tutor that explains every step — so test day feels like just another practice run.',
-      how: 'See how it works',
+      sub: 'Practice Reading, Writing and Math with {q} questions and full-length digital SAT tests. Raven AI explains mistakes and uses your results to suggest what to study next.',
+      how: 'Try the demo',
       trust: ['{q} questions', '{s} skills', 'AI tutor', 'Free while in beta'],
     },
     mock: {
@@ -36,10 +36,14 @@ export const COPY = {
       ],
     },
     runner: {
-      eyebrow: 'Test-day experience', h2a: 'Feels exactly like ', h2b: 'Bluebook.',
-      lead: 'A distraction-free runner with the same layout, timer and tools — so nothing on test day is new. Try it: pick an answer.',
-      module: 'Section 1, Module 2: Reading and Writing', hide: 'Hide', tools: ['Highlights & Notes', 'More'], mark: 'Mark for Review',
-      of: 'Question 7 of 27', back: 'Back', next: 'Next', right: 'Correct — the text is about ravens choosing a plan over an impulse.', wrong: 'Not quite. Look at what the birds gave up, and why.',
+      eyebrow: 'Free SAT demo', h2a: 'Try three ', h2b: 'practice questions.',
+      lead: 'Try one question from each subject. Check your reasoning and change your answer as you go.',
+      subjects: ['Reading', 'Writing', 'Math'], back: 'Back', next: 'Next', correct: 'correct', right: 'Correct!', wrong: 'Try again.',
+      feedback: [
+        'B captures the trade-off. Some birds passed up a treat to get a larger reward later.',
+        'D works because “However” contrasts the expected behavior with what the birds actually did.',
+        'The ratio is 3 to 1, so each of the four parts represents 8 birds. Three parts make 24, choice C.',
+      ],
     },
     classroom: {
       soon: 'Coming soon', h2: 'Raven Classroom.',
@@ -81,8 +85,8 @@ export const COPY = {
     hero: {
       chip: 'Цифровой SAT в формате Bluebook',
       h1a: 'Тренируйся как в ', h1b: 'день экзамена.',
-      sub: 'Полные тесты цифрового SAT с настоящей шкалой 400–1600, банк из {q} вопросов и ИИ-репетитор, который объясняет каждый шаг — чтобы экзамен стал ещё одной тренировкой.',
-      how: 'Как это работает',
+      sub: 'Тренируйте чтение, письмо и математику. В банке {q} заданий и полноформатные тесты SAT. Raven AI объяснит ошибки и подскажет, что повторить дальше.',
+      how: 'Попробовать демо',
       trust: ['{q} вопросов', '{s} навыков', 'ИИ-репетитор', 'Бесплатно на время беты'],
     },
     mock: {
@@ -111,10 +115,14 @@ export const COPY = {
       ],
     },
     runner: {
-      eyebrow: 'Как на экзамене', h2a: 'Точно как в ', h2b: 'Bluebook.',
-      lead: 'Интерфейс без отвлечений: та же раскладка, таймер и инструменты — в день экзамена ничего нового. Попробуй: выбери ответ.',
-      module: 'Section 1, Module 2: Reading and Writing', hide: 'Скрыть', tools: ['Пометки', 'Ещё'], mark: 'Отметить',
-      of: 'Вопрос 7 из 27', back: 'Назад', next: 'Далее', right: 'Верно — текст о том, что вороны выбирают план, а не импульс.', wrong: 'Не совсем. Посмотри, от чего птицы отказались и зачем.',
+      eyebrow: 'Демо SAT', h2a: 'Попробуйте ', h2b: 'три задания.',
+      lead: 'Решите по одному заданию из каждого раздела. Сверьтесь с объяснением и при желании измените ответ.',
+      subjects: ['Чтение', 'Письмо', 'Математика'], back: 'Назад', next: 'Далее', correct: 'верно', right: 'Верно!', wrong: 'Попробуйте ещё раз.',
+      feedback: [
+        'Вариант B передаёт суть выбора. Некоторые птицы отказались от угощения ради большей награды в будущем.',
+        'Вариант D подходит, потому что «However» противопоставляет ожидания учёных реальному поведению птиц.',
+        'Верный ответ — C. При отношении 3 к 1 на каждую из четырёх частей приходится 8 птиц. В трёх частях 24 птицы.',
+      ],
     },
     classroom: {
       soon: 'Скоро', h2: 'Raven Classroom.',

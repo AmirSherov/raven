@@ -279,3 +279,11 @@
   .ld-cta-short { display: inline; }
   .ld-header-in { gap: 10px; }
 }
+
+.ld-hero-sub { max-width: 24em; }
+#demo { scroll-margin-top: 64px; padding-top: 54px; }
+#demo .ld-runner-top { justify-content: flex-start; gap: 8px; }
+@media (max-width: 520px) {
+  #demo .ld-runner-top { padding: 12px; }
+  #demo .ld-runner-top .ld-btn { flex: 1; padding: 0 6px; font-size: 13px; }
+}

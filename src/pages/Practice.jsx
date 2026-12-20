@@ -46,7 +46,7 @@ export function buildTest(cfg) {
   return qs.map((q) => q.id);
 }
 
-const PRESETS = [
+export const PRESETS = [
   { title: 'Full-length practice', desc: 'Reading & Writing 54 + Math 44 · 2 h 14 min', cfg: { section: 'full', rwCount: 54, mathCount: 44, minutes: 134 } },
   { title: 'Half test', desc: 'One module each · 27 + 22 questions · 67 min', cfg: { section: 'full', rwCount: 27, mathCount: 22, minutes: 67 } },
   { title: 'Reading & Writing module', desc: '27 questions · 32 min', cfg: { section: 'rw', count: 27, minutes: 32 } },

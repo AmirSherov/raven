@@ -72,15 +72,12 @@ def create_app() -> FastAPI:
     s.avatars_dir.mkdir(parents=True, exist_ok=True)
     s.tutor_dir.mkdir(parents=True, exist_ok=True)
     app.mount("/media/avatars", StaticFiles(directory=s.avatars_dir), name="avatars")
-    # Tutor screenshots: random 128-bit names act as capability URLs (like the avatars).
-    app.mount("/media/tutor", StaticFiles(directory=s.tutor_dir), name="tutor")
-
     static = s.static_dir
     index = static / "index.html"
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
-        if path.startswith("api/"):
+        if path.startswith(("api/", "media/tutor/")):
             return JSONResponse({"detail": "Not found"}, status_code=404)
         if not index.exists():
             return JSONResponse({"detail": "Frontend is not built. API docs: /api/docs"}, status_code=404)

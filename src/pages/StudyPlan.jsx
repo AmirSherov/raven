@@ -1,3 +1,6 @@
+import { subjects } from '../subjects';
+import { skillIndex } from '../data/taxonomy';
+import Coach from '../components/Coach';
 import { useEffect, useMemo, useState } from 'react';
 import { useStore, daysUntil, updateProfile } from '../store';
 import { useT } from '../i18n';
@@ -16,6 +19,7 @@ const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); r
 export function TaskRow({ task, compact }) {
   const t = useT();
 
+  const subject = subjects.find((s) => s.domains.includes(skillIndex[task.skill]?.domain));
   const done = task.status === 'done';
   const dim = task.status === 'skipped' || task.status === 'missed';
   const sub = task.kind === 'test'
@@ -25,7 +29,7 @@ export function TaskRow({ task, compact }) {
     <div className={`plan-item task ${done ? 'done' : ''} ${dim ? 'dim' : ''}`}>
       <button className="task-check" aria-label={t(done ? 'Mark as not done' : 'Mark as done')} aria-pressed={done}
         onClick={() => setTaskStatus(task.id, done ? 'todo' : 'done')}>{done && <Icon.check />}</button>
-      <span className={`task-kind k-${task.section || task.kind}`}>{t(task.kind === 'skill' ? (task.section === 'rw' ? 'Reading' : 'Math') : task.kind === 'test' ? 'Full test' : task.kind === 'review' ? 'Review' : 'Check-in')}</span>
+      <span className="task-kind">{t(task.kind === 'skill' ? (subject?.name || (task.section === 'rw' ? 'Reading & Writing' : 'Math')) : task.kind === 'test' ? (task.count >= 90 ? 'Full test' : 'Half practice test') : task.kind === 'review' ? 'Review' : 'Check-in')}</span>
       <div className="grow">
         <div className="ttl">{t(task.title)}</div>
         <div className="muted">
@@ -82,7 +86,7 @@ function Create() {
   return (
     <div className="page">
       <div className="page-head"><div><p className="eyebrow">{t('Your adaptive roadmap')}</p><h1 className="title">{t('Build your study plan')}</h1>
-        <p className="subtitle">{t('Tell Raven when you can study. It lays out every day until your test and adapts as your results change.')}</p></div></div>
+        <p className="subtitle">{t('Tell Raven when you can study. It lays out every day until your test and adapts as your results change.')}</p></div><Coach kind="plan" label="Help me plan" /></div>
       <div className="card" style={{ maxWidth: 760 }}>
         <PlanForm value={v} onChange={setV} />
         {err && <div className="form-error">{err}</div>}
@@ -148,6 +152,7 @@ export default function StudyPlan() {
           <p className="subtitle">{t('Rebuilt every day from your latest results · created {d}', { d: t.date(data.createdAt, { month: 'short', day: 'numeric' }) })}</p>
         </div>
         <div className="hero-actions" style={{ marginTop: 0 }}>
+          <Coach kind="plan" label="Review my plan" fallback={focus && t(focus.title)} />
           <button className="btn btn-ghost" onClick={() => rebuildPlan()}><Icon.refresh />{t('Rebuild')}</button>
           <button className="btn btn-outline" onClick={() => setSettings(true)}><Icon.settings />{t('Plan settings')}</button>
         </div>

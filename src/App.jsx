@@ -3,10 +3,11 @@ import { useRoute, go } from './router';
 import { useStore, resolveTheme, setTheme, applyTheme, updateProfile, logout, initAuth } from './store';
 import CommandPalette from './components/CommandPalette';
 import { Modal } from './components/Modal';
-import { launch, smartQids } from './practice';
+import { launch, smartQids, startDiagnostic } from './practice';
 import { useT } from './i18n';
 import { Icon } from './components/Icons';
 import Dashboard from './pages/Dashboard';
+import Skills from './pages/Skills';
 import Practice from './pages/Practice';
 import TestRunner from './pages/TestRunner';
 import Results from './pages/Results';
@@ -33,22 +34,23 @@ const Classes = lazy(() => import('./pages/Classes'));
 const Tutor = lazy(() => import('./pages/tutor/Tutor'));
 
 const NAV = [
-  { id: 'dashboard', label: 'Dashboard', short: 'Home', icon: Icon.home, section: 'Home' },
+  { id: 'dashboard', label: 'Dashboard', short: 'Home', icon: Icon.dashboard, section: 'Home' },
   { id: 'plan', label: 'Study Plan', short: 'Plan', icon: Icon.plan, badge: 'plan', section: 'Home' },
   { id: 'analytics', label: 'Analytics', icon: Icon.analytics, section: 'Home' },
-  { id: 'practice', label: 'Practice Tests', short: 'Practice', icon: Icon.practice, section: 'Explore', group: 'Learn and practice' },
-  { id: 'bank', label: 'Question Bank', short: 'Bank', icon: Icon.bank, section: 'Explore', group: 'Learn and practice' },
-  { id: 'tutor', label: 'AI Tutor', short: 'Tutor', icon: Icon.tutor, section: 'Explore', group: 'Learn and practice' },
-  { id: 'progress', label: 'History', icon: Icon.history, badge: 'progress', section: 'Explore', group: 'Review and progress' },
-  { id: 'mistakes', label: 'Mistakes', icon: Icon.mistakes, badge: 'mistakes', section: 'Explore', group: 'Review and progress' },
-  { id: 'saved', label: 'Saved questions', short: 'Saved', icon: Icon.bookmark, section: 'Explore', group: 'Review and progress' },
-  { id: 'classes', label: 'Classes', short: 'Classes', icon: Icon.users, badge: 'homework', section: 'Classroom' },
-  { id: 'admin', label: 'Admin', icon: Icon.admin, admin: true, section: 'Classroom' },
+  { id: 'skills', label: 'Skill practice', short: 'Skills', icon: Icon.target, section: 'Learn and practice' },
+  { id: 'practice', label: 'Practice Tests', short: 'Practice', icon: Icon.practice, section: 'Learn and practice' },
+  { id: 'bank', label: 'Question Bank', short: 'Bank', icon: Icon.bank, section: 'Learn and practice' },
+  { id: 'tutor', label: 'AI Tutor', short: 'Tutor', icon: Icon.tutor, section: 'Learn and practice' },
+  { id: 'progress', label: 'History', icon: Icon.history, badge: 'progress', section: 'Review and progress' },
+  { id: 'mistakes', label: 'Mistakes', icon: Icon.mistakes, badge: 'mistakes', section: 'Review and progress' },
+  { id: 'saved', label: 'Saved questions', short: 'Saved', icon: Icon.bookmark, section: 'Review and progress' },
+  { id: 'classes', label: 'Classes', short: 'Classes', icon: Icon.users, badge: 'homework', section: 'Review and progress' },
+  { id: 'admin', label: 'Admin', icon: Icon.admin, admin: true, section: 'Review and progress' },
   { id: 'settings', label: 'Settings', icon: Icon.settings, section: 'Account', hidden: true },
 ];
-const GROUP_ICON = { 'Learn and practice': Icon.target, 'Review and progress': Icon.analytics };
+
 // Phone tab bar: four main destinations + "More".
-const TABS = ['dashboard', 'plan', 'practice', 'bank'];
+const TABS = ['dashboard', 'plan', 'skills', 'practice'];
 const OPEN_KEY = 'raven-nav-open';
 
 // Sidebar score card: live estimate, percentile and the countdown — always visible, like a status bar.
@@ -72,7 +74,7 @@ function ScoreMini({ collapsed, onToggle }) {
           {!collapsed && <div className="score-mini-split"><div><small>R&amp;W</small><b className="tnum">{est.rw ?? '—'}</b></div><div><small>{t('Math')}</small><b className="tnum">{est.math ?? '—'}</b></div></div>}
         </button>
       ) : (
-        <button className="score-mini-body" onClick={() => go('onboarding')}>
+        <button className="score-mini-body" onClick={() => startDiagnostic(t('Diagnostic test'))}>
           <div className="muted" style={{ fontSize: 13 }}>{t('Take the 20-question diagnostic to see your estimate.')}</div>
         </button>
       )}
@@ -179,7 +181,7 @@ export default function App() {
   }
   if (phase === 'anon') {
     if (route.name === 'login' || route.name === 'signup') return <Auth initialMode={route.name === 'signup' ? 'register' : 'login'} />;
-    return <Landing />;
+    return <Landing demo={route.name === 'demo'} />;
   }
   return <Shell />;
 }
@@ -243,7 +245,7 @@ function Shell() {
   ];
 
   const pages = {
-    saved: <Saved />, plan: <StudyPlan />,
+    skills: <Skills subjectId={route.param} />, saved: <Saved />, plan: <StudyPlan />,
     dashboard: <Dashboard />, practice: <Practice />, progress: <InProgress />, bank: <QuestionBank />,
     mistakes: <Mistakes />, analytics: <Analytics />, tutor: <Tutor id={route.param} query={route.query} />, settings: <Settings />,
     classes: <Classes id={route.param} />,
@@ -256,11 +258,7 @@ function Shell() {
   for (const n of navItems) {
     let sec = sections.find((x) => x[0] === n.section);
     if (!sec) { sec = [n.section, []]; sections.push(sec); }
-    if (n.group) {
-      let g = sec[1].find((x) => x.group === n.group);
-      if (!g) { g = { group: n.group, items: [] }; sec[1].push(g); }
-      g.items.push(n);
-    } else sec[1].push(n);
+    sec[1].push(n);
   }
   const navBtn = (n) => (
     <button key={n.id} className={`nav-btn ${isActive(n.id) ? 'active' : ''}`} onClick={() => go(n.id)} title={t(n.label)} aria-current={isActive(n.id) ? 'page' : undefined}>
@@ -283,23 +281,13 @@ function Shell() {
           <Icon.search /><span className="lbl">{t('Search')}</span><span className="kbd">{isMac ? '⌘K' : 'Ctrl K'}</span>
         </button>
         <div className="sidebar-scroll">
-          {user.role === 'student' && <ScoreMini collapsed={!!openGroups.score} onToggle={() => toggleGroup('score')} />}
           {sections.map(([section, items]) => (
             <div key={section}>
               <div className="nav-section">{t(section)}</div>
-              {items.map((it) => it.group ? (
-                <div key={it.group} className="nav-group">
-                  <button className={`nav-btn nav-group-btn ${it.items.some((n) => isActive(n.id)) ? 'has-active' : ''}`} aria-expanded={!openGroups[it.group]} onClick={() => toggleGroup(it.group)}>
-                    {(() => { const G = GROUP_ICON[it.group] || Icon.more; return <G />; })()}
-                    <span className="nav-label">{t(it.group)}</span>
-                    {it.items.reduce((a2, n) => a2 + (n.badge ? badges[n.badge] || 0 : 0), 0) > 0 && openGroups[it.group] && <span className="nav-badge">{it.items.reduce((a2, n) => a2 + (n.badge ? badges[n.badge] || 0 : 0), 0)}</span>}
-                    <Icon.chevron className="nav-caret" style={{ transform: openGroups[it.group] ? 'rotate(90deg)' : 'rotate(-90deg)' }} />
-                  </button>
-                  {!openGroups[it.group] && <div className="nav-sub">{it.items.map(navBtn)}</div>}
-                </div>
-              ) : navBtn(it))}
+              {items.map(navBtn)}
             </div>
           ))}
+          {user.role === 'student' && <ScoreMini collapsed={!!openGroups.score} onToggle={() => toggleGroup('score')} />}
         </div>
         <div className="sidebar-foot">
           {user.role === 'student' && (

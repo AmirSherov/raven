@@ -42,7 +42,8 @@ export default function PlanForm({ value, onChange, compact }) {
       <div className="field">
         <label>{t('Time per study day')}</label>
         <Seg value={v.minutesPerDay} onChange={(x) => set({ minutesPerDay: x })} label={t('Time per study day')}
-          options={[[20, t('20 min')], [30, t('30 min')], [45, t('45 min')], [60, t('1 h')], [90, t('1.5 h')], [120, t('2 h')]]} />
+          options={[[20, t('20 min')], [30, t('30 min')], [45, t('45 min')], [60, t('1 h')], [90, t('1.5 h')], [120, t('2 h')],
+            ...([20, 30, 45, 60, 90, 120].includes(v.minutesPerDay) ? [] : [[v.minutesPerDay, v.minutesPerDay + (t.lang === 'ru' ? ' мин' : ' min')]])]} />
       </div>
       <div className="grid g2" style={{ gap: 16 }}>
         <div className="field">

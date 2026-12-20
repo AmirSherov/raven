@@ -1,3 +1,4 @@
+import Coach from '../components/Coach';
 import { useStore, createSession } from '../store';
 import { getQuestion, isCorrect } from '../data/bank';
 import { skillIndex } from '../data/taxonomy';
@@ -21,6 +22,15 @@ export default function Results({ id }) {
     return { i, q, resp: session.answers[qid], ok: q && isCorrect(q, session.answers[qid]) };
   }).filter((r) => r.q);
   const wrong = rows.filter((r) => !r.ok);
+  const counts = {};
+  for (const r of rows) {
+    const key = t(skillIndex[r.q.skill].name);
+    const v = (counts[key] ||= { correct: 0, total: 0, omitted: 0 });
+    v.total++;
+    if (r.ok) v.correct++;
+    if (r.resp == null || r.resp === '') v.omitted++;
+  }
+  const summary = Object.entries(counts).map(([key, v]) => key + ' ' + v.correct + '/' + v.total + ' (' + t('Omitted') + ' ' + v.omitted + ')').join(', ');
   const mins = Math.round((session.elapsed || 0) / 60);
 
   return (
@@ -31,9 +41,24 @@ export default function Results({ id }) {
           <h1 className="title">{session.config.title}</h1>
           <p className="subtitle">{t.dateTime(session.finishedAt)} · {mins} {t.n(mins, 'min')}</p>
         </div>
+        <Coach key={id} kind="results" label="Analyze session" context={summary} fallback={summary} />
       </div>
 
-      <div className="grid g4">
+      {score.count < 20 || score.math == null || score.rw == null ? (
+        <div className="grid g2">
+          <div className="card">
+            <div className="stat-label">{t('Accuracy')}</div>
+            <div className="stat-value">{Math.round(100 * score.correct / score.count)}%</div>
+            <div className="muted">{score.correct} / {score.count} {t('Correct')}</div>
+          </div>
+          <div className="card">
+            <h3>{t('Skills')}</h3>
+            {Object.entries(counts).map(([skill, v]) => <div className="row" key={skill}>
+              <div className="grow">{skill}</div><b>{v.correct}/{v.total}</b>
+            </div>)}
+          </div>
+        </div>
+      ) : <div className="grid g4">
         <div className="card accent">
           <div className="stat-label">{t('Estimated total')}</div>
           <div className="stat-value accent-text">{score.total}</div>
@@ -54,7 +79,7 @@ export default function Results({ id }) {
           <div className="stat-value">{score.correct}<small>/ {score.count}</small></div>
           <div className="progress" style={{ marginTop: 12 }}><span style={{ width: `${(score.correct / score.count) * 100}%` }} /></div>
         </div>
-      </div>
+      </div>}
 
       {wrong.length > 0 && (
         <div className="card accent" style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
@@ -81,6 +106,7 @@ export default function Results({ id }) {
               <span className="row-status" style={{ color: r.ok ? 'var(--good)' : 'var(--bad)' }}>
                 {r.ok ? t('Correct') : blank ? t('Omitted') : `${t('Incorrect')} (${r.q.type === 'spr' ? r.resp : String.fromCharCode(65 + Number(r.resp))})`}
               </span>
+              <button className="section-link" onClick={() => go('tutor?q=' + encodeURIComponent(r.q.id) + (blank ? '' : '&a=' + encodeURIComponent(r.resp)))}>{t('Explain')}</button>
             </div>
           );
         })}

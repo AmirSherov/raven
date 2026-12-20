@@ -1,3 +1,5 @@
+import { strategies } from '../subjects';
+import Coach from '../components/Coach';
 import { useEffect, useRef, useState } from 'react';
 import { useStore, updateSession, finishSession, setSessionAnswer, toggleSessionFlag, toggleEliminated } from '../store';
 import { getQuestion } from '../data/bank';
@@ -178,6 +180,7 @@ export default function TestRunner({ id }) {
             {!twoPane && <Passage q={q} />}
             <p className="q-prompt">{q.prompt}</p>
             <Choices q={q} value={answer} onChange={answerQ} struck={struck} onStrike={q.type !== 'spr' ? strike : null} />
+          {!mods && !session.config.minutes && !session.config.timed && session.config.mode !== 'homework' && <Coach key={q.id} className="hint-action" kind="hint" label="Get a hint" questionId={q.id} fallback={t(strategies[q.skill])} />}
           </div>
         </div>
       )}

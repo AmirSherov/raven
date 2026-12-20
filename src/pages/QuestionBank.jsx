@@ -1,3 +1,5 @@
+import { strategies } from '../subjects';
+import Coach from '../components/Coach';
 import { useEffect, useMemo, useState } from 'react';
 import { useStore, recordAnswer, createSession } from '../store';
 import { useT } from '../i18n';
@@ -30,6 +32,7 @@ function QuestionModal({ q, onClose, onNext }) {
         <Passage q={q} />
         <p className="q-prompt" style={{ marginTop: 14 }}>{q.prompt}</p>
         <Choices q={q} value={resp} onChange={(v) => !checked && setResp(v)} reveal={checked} locked={checked} />
+          {!checked && <Coach key={q.id} className="hint-action" kind="hint" label="Get a hint" questionId={q.id} fallback={t(strategies[q.skill])} />}
         {checked && (
           <>
             <div style={{ fontWeight: 600, marginTop: 10, color: ok ? 'var(--good)' : 'var(--bad)' }}>{t(ok ? 'Correct!' : 'Not quite.')}</div>

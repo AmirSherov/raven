@@ -71,7 +71,7 @@ function useCountUp(el, ms = 1600) {
 }
 
 // ---------- page ----------
-export default function Landing() {
+export default function Landing({ demo }) {
   const profile = useStore((s) => s.profile);
   const lang = profile.lang === 'ru' ? 'ru' : 'en';
   const theme = resolveTheme(profile);
@@ -101,6 +101,11 @@ export default function Landing() {
     return () => window.removeEventListener('keydown', esc);
   }, [menu]);
   useReveal(root, [lang]);
+  useEffect(() => {
+    if (!demo) return undefined;
+    const raf = requestAnimationFrame(() => document.getElementById('demo')?.scrollIntoView());
+    return () => cancelAnimationFrame(raf);
+  }, [demo]);
 
   const scrollTo = (id) => {
     setMenu(false);
@@ -162,7 +167,7 @@ export default function Landing() {
         <Stats c={c} stats={stats} nf={nf} />
         <Features c={c} vars={vars} />
         <How c={c} />
-        <Runner c={c} />
+        <Runner c={c} lang={lang} />
         <Classroom c={c} lang={lang} />
         <Pricing c={c} vars={vars} scrollTo={scrollTo} />
         <Faq c={c} />
@@ -202,7 +207,7 @@ function Hero({ c, vars, scrollTo }) {
           <p className="ld-hero-sub ld-r3">{fill(c.hero.sub, vars)}</p>
           <div className="ld-cta-row ld-r3">
             <button className="ld-btn ld-btn-primary" onClick={() => go('signup')}>{c.startFree}</button>
-            <button className="ld-btn ld-btn-ghost" onClick={() => scrollTo('how')}>{c.hero.how}<Svg><path d="M5 12h14M13 6l6 6-6 6" /></Svg></button>
+            <button className="ld-btn ld-btn-ghost" onClick={() => scrollTo('demo')}>{c.hero.how}<Svg><path d="M5 12h14M13 6l6 6-6 6" /></Svg></button>
           </div>
           <p className="ld-trust ld-tab ld-r4">{c.hero.trust.map((x, i) => <span key={i}>{i > 0 && <i>·</i>}{fill(x, vars)}</span>)}</p>
         </div>
@@ -455,75 +460,83 @@ function How({ c }) {
   );
 }
 
-const CHOICES = [
-  'Ravens prefer tools to food in most situations.',
-  'Some ravens appear able to delay a reward in order to plan ahead.',
-  'Researchers agree on a single definition of animal intelligence.',
-  'Ravens learn to use tools faster than other birds do.',
+const samples = [
+  {
+    text: "Common ravens are often called clever, but researchers have long struggled to say what that cleverness looks like in practice. In one set of experiments, ravens were offered a tool they could not use right away alongside a small, immediate treat. Many birds passed up the treat, kept the tool, and later traded it for a larger reward. To some scientists, the choice suggests that ravens can set aside an impulse in favor of a plan.",
+    prompt: 'Which choice best states the main idea of the text?',
+    choices: [
+      'Ravens prefer tools to food in most situations.',
+      'Some ravens appear able to delay a reward in order to plan ahead.',
+      'Researchers agree on a single definition of animal intelligence.',
+      'Ravens learn to use tools faster than other birds do.',
+    ],
+    answer: 1,
+  },
+  {
+    text: 'Researchers expected the ravens to favor the immediate reward. ______ many of the birds chose the tool that would help them obtain a larger reward later.',
+    prompt: 'Which choice completes the text with the most logical transition?',
+    choices: ['For instance,', 'Similarly,', 'As a result,', 'However,'],
+    answer: 3,
+  },
+  {
+    text: 'In a second experiment, 32 ravens each chose between a tool and a treat. The number that chose the tool was three times the number that chose the treat.',
+    prompt: 'How many ravens chose the tool?',
+    choices: ['8', '16', '24', '28'],
+    answer: 2,
+  },
 ];
 
-function Runner({ c }) {
+function Runner({ c, lang }) {
   const r = c.runner;
-  const [pick, setPick] = useState(null);
-  const [secs, setSecs] = useState(18 * 60 + 42);
+  const [index, setIndex] = useState(0);
+  const [answers, setAnswers] = useState({});
   const ref = useRef(null);
-  useEffect(() => {
-    let id;
-    const io = 'IntersectionObserver' in window && new IntersectionObserver(([e]) => {
-      clearInterval(id);
-      if (e.isIntersecting) id = setInterval(() => setSecs((s) => (s > 0 ? s - 1 : 0)), 1000);
-    });
-    if (io && ref.current) io.observe(ref.current);
-    return () => { clearInterval(id); if (io) io.disconnect(); };
-  }, []);
-  const mm = String(Math.floor(secs / 60)).padStart(2, '0');
-  const ss = String(secs % 60).padStart(2, '0');
-  const state = (i) => (pick == null ? '' : i === pick ? (i === 1 ? 'ok' : 'no') : i === 1 && pick !== 1 ? 'sel' : '');
+  const sample = samples[index];
+  const pick = answers[index];
+  const right = pick === sample.answer;
+  const correct = samples.filter((s, i) => answers[i] === s.answer).length;
+  const complete = Object.keys(answers).length === samples.length;
+  const navigate = (i) => {
+    setIndex(i);
+    ref.current?.focus({ preventScroll: true });
+    ref.current?.scrollIntoView({ block: 'start' });
+  };
   return (
-    <section className="ld-sec">
-      <div className="ld-wrap" style={{ display: 'flex', flexDirection: 'column', gap: 48 }}>
-        <div className="ld-reveal" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 24, flexWrap: 'wrap' }}>
-          <div className="ld-head" style={{ maxWidth: 640 }}>
-            <span className="ld-eyebrow">{r.eyebrow}</span>
-            <h2 className="ld-disp ld-h2">{r.h2a}<em className="ld-serif">{r.h2b}</em></h2>
-          </div>
-          <p style={{ color: 'var(--l-text2)', fontSize: 18, maxWidth: 420 }}>{r.lead}</p>
+    <section className="ld-sec" id="demo">
+      <div className="ld-wrap" style={{ display: 'flex', flexDirection: 'column', gap: 32 }}>
+        <div className="ld-reveal ld-head">
+          <span className="ld-eyebrow">{r.eyebrow}</span>
+          <h2 className="ld-disp ld-h2">{r.h2a}<em className="ld-serif">{r.h2b}</em></h2>
+          <p style={{ color: 'var(--l-text2)', fontSize: 18 }}>{r.lead}</p>
         </div>
-        <div className="ld-runner-card ld-reveal" ref={ref}>
+        <div className="ld-runner-card ld-reveal" ref={ref} tabIndex={-1} style={{ scrollMarginTop: 80 }}>
           <div className="ld-runner-top">
-            <span style={{ fontSize: 14, fontWeight: 600 }}>{r.module}</span>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-              <span className="ld-disp ld-tab" style={{ fontSize: 24, letterSpacing: 0 }}>{mm}:{ss}</span>
-              <span style={{ fontSize: 11, color: 'var(--l-text3)' }}>{r.hide}</span>
-            </div>
-            <div style={{ display: 'flex', gap: 18, fontSize: 13, color: 'var(--l-text2)' }}>{r.tools.map((x) => <span key={x}>{x}</span>)}</div>
+            {r.subjects.map((label, i) => <button key={i} className={'ld-btn ld-btn-sm ' + (index === i ? 'ld-btn-primary' : 'ld-btn-ghost')}
+              aria-pressed={index === i} onClick={() => setIndex(i)}>{label}</button>)}
           </div>
           <div className="ld-runner">
-            <div lang="en">
-              <p className="ld-serif ld-passage">Common ravens are often called clever, but researchers have long struggled to say what that cleverness looks like in practice. In one set of experiments, ravens were offered a tool they could not use right away alongside a small, immediate treat. Many birds passed up the treat, kept the tool, and later traded it for a larger reward. To some scientists, the choice suggests that ravens can set aside an impulse in favor of a plan.</p>
-            </div>
+            <div lang="en"><p className="ld-serif ld-passage">{sample.text}</p></div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span className="ld-tab" style={{ width: 30, height: 30, borderRadius: 6, background: 'var(--l-text)', color: 'var(--l-bg)', fontSize: 14, fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>7</span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--l-text2)' }}><Bookmark />{r.mark}</span>
-              </div>
-              <p lang="en" style={{ fontSize: 17, fontWeight: 500 }}>Which choice best states the main idea of the text?</p>
-              <div lang="en" style={{ display: 'flex', flexDirection: 'column', gap: 10 }} role="radiogroup">
-                {CHOICES.map((txt, i) => (
-                  <button key={i} type="button" role="radio" aria-checked={pick === i} className={`ld-choice ${state(i)}`} onClick={() => setPick(i)}>
+              <p lang="en" style={{ fontSize: 17, fontWeight: 500 }}>{sample.prompt}</p>
+              <div lang="en" style={{ display: 'flex', flexDirection: 'column', gap: 10 }} role="group" aria-label={sample.prompt}>
+                {sample.choices.map((txt, i) => (
+                  <button key={i} type="button" aria-pressed={pick === i} className={'ld-choice ' + (pick === i ? right ? 'ok' : 'no' : '')}
+                    onClick={() => setAnswers({ ...answers, [index]: i })}>
                     <span className="ld-letter">{'ABCD'[i]}</span>{txt}
                   </button>
                 ))}
               </div>
-              {pick != null && <p role="status" style={{ fontSize: 14, color: pick === 1 ? 'var(--l-good)' : 'var(--l-text2)' }}>{pick === 1 ? r.right : r.wrong}</p>}
+              {pick != null && <p role="status" lang={lang} style={{ fontSize: 15, color: right ? 'var(--l-good)' : 'var(--l-text2)' }}>
+                {right ? r.right : r.wrong} {r.feedback[index]}
+              </p>}
             </div>
           </div>
           <div className="ld-runner-foot">
-            <span style={{ fontSize: 14, color: 'var(--l-text2)' }}>Amir S.</span>
-            <span className="ld-qpill ld-tab">{r.of} ▾</span>
+            <span aria-live="polite">{correct} / 3 {r.correct}</span>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button className="ld-btn ld-btn-ghost ld-btn-sm" onClick={() => setPick(null)}>{r.back}</button>
-              <button className="ld-btn ld-btn-primary ld-btn-sm" onClick={() => go('signup')}>{r.next}</button>
+              {index > 0 && <button className="ld-btn ld-btn-ghost ld-btn-sm" onClick={() => navigate(index - 1)}>{r.back}</button>}
+              {complete ? <button className="ld-btn ld-btn-primary ld-btn-sm" onClick={() => go('signup')}>{c.startFree}</button>
+                : <button className="ld-btn ld-btn-primary ld-btn-sm" onClick={() => navigate(index < 2 ? index + 1 : samples.findIndex((_, i) => answers[i] == null))}>{r.next}</button>}
             </div>
           </div>
         </div>

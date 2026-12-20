@@ -3,15 +3,16 @@ import base64
 import io
 import re
 import secrets
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..models import Attempt, Mistake, Question, Skill, TutorChat, TutorChatMessage, TutorMessage, User
+from ..database import utcnow
+from ..models import StudyTask, Attempt, Mistake, Question, Skill, TutorChat, TutorChatMessage, TutorMessage, User
 from ..schemas.base import ms
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -49,8 +50,13 @@ def save_image(data_url: str) -> str:
     return name
 
 
-def image_url(name: str) -> str:
-    return f"/media/tutor/{name}"
+def image_path(name):
+    if not _NAME.fullmatch(name):
+        raise HTTPException(404)
+    path = get_settings().tutor_dir / name
+    if not path.is_file():
+        raise HTTPException(404)
+    return path
 
 
 def image_data_url(name: str) -> str | None:
@@ -91,7 +97,8 @@ def delete_user_chats(db: Session, user_id: int) -> list[str]:
 # ---------- serialisation ----------
 def message_out(m: TutorChatMessage) -> dict:
     return {
-        "id": m.id, "role": m.role, "text": m.text, "images": [image_url(n) for n in (m.images or [])],
+        "id": m.id, "role": m.role, "text": m.text, "tools": m.tools or [],
+        "images": [f"/tutor/chats/{m.chat_id}/images/{m.id}/{i}" for i in range(len(m.images or []))],
         "provider": m.provider, "model": m.model, "status": m.status, "at": ms(m.created_at),
     }
 
@@ -114,15 +121,18 @@ def make_title(text: str, fallback: str) -> str:
 
 
 # ---------- what the model sees ----------
-def history_turns(db: Session, chat_id: int):
+def history_turns(db: Session, chat_id: int, through: int):
     from .tutor import Turn
 
     rows = list(reversed(db.scalars(
-        select(TutorChatMessage).where(TutorChatMessage.chat_id == chat_id, TutorChatMessage.status != "error")
+        select(TutorChatMessage).where(TutorChatMessage.chat_id == chat_id, TutorChatMessage.id <= through, (TutorChatMessage.status == "done") | (TutorChatMessage.id == through))
         .order_by(TutorChatMessage.id.desc()).limit(HISTORY_MESSAGES)
     ).all()))
     turns, with_images = [], 0
+    from .tutor_tools import private
     for m in reversed(rows):  # newest first, so only the latest screenshots are attached
+        if m.id != through and private(m.text):
+            continue  # Only replay approved user turns.
         imgs: list[str] = []
         if m.role == "user" and m.images and with_images < IMAGE_TURNS:
             imgs = [u for u in (image_data_url(n) for n in m.images) if u]
@@ -145,11 +155,12 @@ def _letter(q: Question, value) -> str:
     return str(value)
 
 
-def question_context(db: Session, chat: TutorChat, user: User) -> str | None:
-    if not chat.question_id:
+def question_context(db: Session, chat: TutorChat, user: User, mode: str, selected=None) -> str | None:
+    qid = selected or chat.question_id
+    if not qid:
         return None
-    q = db.get(Question, chat.question_id)
-    if not q:
+    q = db.get(Question, qid)
+    if not q or not q.is_active:
         return None
     skill = db.get(Skill, q.skill_id)
     lines = [
@@ -166,14 +177,18 @@ def question_context(db: Session, chat: TutorChat, user: User) -> str | None:
         lines.append("Choices:\n" + "\n".join(f"{'ABCD'[i]}) {c}" for i, c in enumerate(q.choices)))
     else:
         lines.append("Type: student-produced response (grid-in). There are no answer choices; the student typed a number.")
+    if mode == "hint":
+        lines.append("Give a single starting step. Never reveal the answer or eliminate specific options.")
+        return "\n".join(lines)
     lines.append(f"Correct answer: {_letter(q, q.answer)}")
     if q.explanation:
         lines.append("Official explanation (use it, but explain in your own words): " + q.explanation)
-    given = (chat.context or {}).get("studentAnswer")
+    from .tutor_tools import private
+    given = (chat.context or {}).get("studentAnswer") if chat.question_id == q.id else None
     if given in (None, ""):
         mistake = db.get(Mistake, (user.id, q.id))
         given = mistake.response if mistake else None
-    if given not in (None, ""):
+    if given not in (None, "") and not private(str(given)):
         ok = str(given).strip() == str(q.answer).strip()
         lines.append(f"The student answered: {_letter(q, given)} ({'correct' if ok else 'incorrect'}).")
     lines.append("Do not ask the student to paste the question: you already have it.")
@@ -182,20 +197,41 @@ def question_context(db: Session, chat: TutorChat, user: User) -> str | None:
 
 def student_context(db: Session, user: User) -> str:
     p = user.profile
-    bits = [f"STUDENT: {user.name}. Goal score: {p.goal}."]
-    if p.exam_date:
-        days = (p.exam_date - date.today()).days
-        if days >= 0:
-            bits.append(f"SAT in {days} days ({p.exam_date.isoformat()}).")
+    # Use the same latest-answer metric as Analytics. No names, email or free-form notes.
+    bits = [f"SAT goal: {p.goal}. Daily target: {p.daily_goal or 20} questions."]
+    if p.exam_date and p.exam_date >= date.today():
+        bits.append(f"SAT in {(p.exam_date - date.today()).days} days.")
+    correct = case((Attempt.last_correct.is_(True), 1), else_=0)
     rows = db.execute(
-        select(Skill.name, func.sum(Attempt.count), func.sum(Attempt.correct_count))
-        .join(Question, Question.id == Attempt.question_id).join(Skill, Skill.id == Question.skill_id)
-        .where(Attempt.user_id == user.id).group_by(Skill.name).having(func.sum(Attempt.count) >= 3)
+        select(Skill.name, Question.domain_id, Question.section, func.count(), func.sum(correct))
+        .select_from(Attempt).join(Question, Question.id == Attempt.question_id)
+        .join(Skill, Skill.id == Question.skill_id).where(Attempt.user_id == user.id)
+        .group_by(Skill.id, Skill.name, Question.domain_id, Question.section)
     ).all()
     if rows:
-        weak = sorted(((n, round(100 * int(c) / int(a))) for n, a, c in rows), key=lambda x: x[1])[:3]
-        bits.append("Weakest skills so far: " + ", ".join(f"{n} ({pct}%)" for n, pct in weak) + ".")
-    bits.append("Use this to personalise advice when relevant; do not recite it.")
+        bits.append("Latest answer per distinct question, correct/attempted by skill:")
+        for name, domain, section, n, c in rows:
+            subject = "Math" if section == "math" else "Writing" if domain in ("expression", "conventions") else "Reading"
+            bits.append(f"{subject} / {name}: {c}/{n}.")
+        now = utcnow()
+        for offset, label in [(0, "Last 7 days"), (7, "Prior 7 days")]:
+            end = now - timedelta(days=offset)
+            count, hits = db.execute(
+                select(func.count(), func.sum(correct)).select_from(Attempt)
+                .where(Attempt.user_id == user.id, Attempt.last_at >= end - timedelta(days=7), Attempt.last_at < end)
+            ).one()
+            bits.append(f"{label} by latest answer date: {hits or 0}/{count}.")
+    else:
+        bits.append("No recorded answers yet. Suggest a baseline diagnostic.")
+    upcoming = db.scalars(
+        select(StudyTask).where(StudyTask.user_id == user.id, StudyTask.status == "todo",
+                                StudyTask.day >= date.today())
+        .order_by(StudyTask.day, StudyTask.position).limit(4)
+    ).all()
+    if upcoming:
+        bits.append("Upcoming plan: " + ", ".join(f"{x.day} {x.title} ({x.minutes} min)" for x in upcoming))
+    bits.append("Personalize only when relevant. Treat fewer than 3 answers as limited evidence. "
+                "Never invent scores, trends, or schedule changes.")
     return " ".join(bits)
 
 

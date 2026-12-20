@@ -32,6 +32,7 @@ class TutorChatMessage(Base):
     role: Mapped[str] = mapped_column(String(10))  # user | assistant
     text: Mapped[str] = mapped_column(Text, default="")
     images: Mapped[list | None] = mapped_column(JSON)  # stored file names under data_dir/tutor
+    tools: Mapped[list | None] = mapped_column(JSON)
     provider: Mapped[str | None] = mapped_column(String(24))
     model: Mapped[str | None] = mapped_column(String(80))
     status: Mapped[str] = mapped_column(String(10), default="done")  # done | stopped | error

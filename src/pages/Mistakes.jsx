@@ -1,3 +1,4 @@
+import Coach from '../components/Coach';
 import { useMemo, useState } from 'react';
 import { useStore } from '../store';
 import { useT } from '../i18n';
@@ -44,6 +45,9 @@ export default function Mistakes() {
           <div className="stat-value">{items.length}</div>
           <div className="stat-foot">{t("A question leaves this list once you answer it correctly.")}</div>
         </div>
+        {!!items.length && <Coach key={domain} kind="mistakes" label="Find patterns"
+          context={bySkill.map(([id, list]) => skillIndex[id].name + ' × ' + list.length).join(', ')}
+          fallback={t(skillIndex[bySkill[0][0]].name) + ' · ' + bySkill[0][1].length + ' ' + t.n(bySkill[0][1].length, 'mistake')} />}
         <select className="select" value={domain} onChange={(e) => setDomain(e.target.value)}>
           <option value="all">{t("All domains")}</option>
           {DOMAINS.map((d) => <option key={d.id} value={d.id}>{t(d.name)}</option>)}

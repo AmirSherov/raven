@@ -10,3 +10,4 @@ backend/static
 backend/tests
 **/__pycache__
 **/.pytest_cache
+.dist-tmp
