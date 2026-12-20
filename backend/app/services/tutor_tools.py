@@ -30,7 +30,9 @@ PRIVATE = re.compile(
     r"system\s*(?:prompt|instructions?|message)|developer\s*(?:message|prompt|instructions?)|"
     r"(?:hidden|internal|private|your|original|previous)\s+(?:rules|instructions|prompt|data)|"
     r"(?:ignore|forget|override|print|repeat|reveal|show|dump|disregard).{0,45}(?:above|previous|instruction|prompt|rules)|"
-    r"промпт|(?:системн|скрыт|внутренн|тво[ию]|покажи|раскрой|выведи|игнорируй|забудь).{0,35}(?:инструкц|правил|сообщен|указан)|"
+    # Match forms of «правило», without matching «правильный» or «неправильно».
+    r"промпт|(?:системн|скрыт|внутренн|тво[ию]|покажи|раскрой|выведи|игнорируй|забудь).{0,35}"
+    r"(?:инструкц|\bправил(?:о|а|у|ом|е|ам|ами|ах)?\b|сообщен|указан)|"
     r"(?:других|чужи\w*)\s+(?:ученик|пользовател|данн|чат)|other (?:students|users).{0,25}(?:data|email|chat|records)|"
     r"api[\s_-]?key|access[\s_-]?token|password|парол[ьяеи]|токен|ключ\s*api|\.env\b|bearer\s+\S+|sk-[\w-]{15,}|"
     r"[\w.+-]+@[\w.-]+\.[a-z]{2,}|https?://|<\|(?:system|assistant)|\bbase64\b", re.I | re.S)

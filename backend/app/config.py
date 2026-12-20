@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     # throttled per IP. OpenRouter's free models are smart but slow (10-70 s a step) and capped at 50 requests a day, so
     # with OPENROUTER_API_KEY set they are only the last resort.
     g4f_base_url: str | None = None  # e.g. http://g4f:8080/v1
-    g4f_models: str = "nemotron-3.5-super-vl@KiloCode,gpt-4@Yqcloud,gemini-3.5-flash-thinking@Gemini"
+    g4f_models: str = "nvidia/nemotron-3.5-super-vl:free@KiloCode,gpt-4@Yqcloud,gemini-3.5-flash-thinking@Gemini"
     g4f_api_key: str | None = None
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-flash-latest"

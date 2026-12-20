@@ -171,7 +171,7 @@ node --no-warnings --import ./scripts/esm-register.mjs scripts/sample-skill.mjs 
 | `SECRET_KEY` | ключ подписи токенов; пусто — генерируется и хранится в `/data/.secret_key` |
 | `ALLOW_REGISTRATION` | `false` закрывает публичную регистрацию |
 | `DATABASE_URL` | по умолчанию SQLite в `/data`; поддерживается PostgreSQL (`postgresql+psycopg://…`, нужен драйвер) |
-| `G4F_BASE_URL`, `G4F_MODELS` | ИИ-репетитор через [gpt4free](https://github.com/xtekky/gpt4free): бесплатные модели без ключей. В docker-compose это сервис `g4f`, включён по умолчанию (модели `nemotron-3.5-super-vl@KiloCode,gpt-4@Yqcloud,gemini-3.5-flash-thinking@Gemini`, выбраны по замерам всех моделей шлюза; `@Provider` закрепляет провайдера, чтобы шлюз не открывал окно браузера) |
+| `G4F_BASE_URL`, `G4F_MODELS` | ИИ-репетитор через [gpt4free](https://github.com/xtekky/gpt4free): бесплатные модели без ключей. В docker-compose это сервис `g4f`, включён по умолчанию (модели `nvidia/nemotron-3.5-super-vl:free@KiloCode,gpt-4@Yqcloud,gemini-3.5-flash-thinking@Gemini`, выбраны по замерам всех моделей шлюза; `@Provider` закрепляет провайдера, чтобы шлюз не открывал окно браузера) |
 | `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `NVIDIA_API_KEY` | Резервные провайдеры ИИ-репетитора: используются, если gpt4free не ответил |
 | `ENABLE_DOCS` | Swagger на `/api/docs` |
 

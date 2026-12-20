@@ -314,7 +314,10 @@ async def stream_answer(turns: list[Turn], system: str, prefer: str | None = Non
                     msg = str(e) or e.__class__.__name__
                     errors.append(msg if msg.startswith(p.name) else f"{p.name} ({model}): {msg}")
                     if isinstance(e, ProviderError) and e.status in (401, 402, 403):
-                        break  # bad key: other models of this provider will fail too
+                        # g4f routes models to independent upstreams with different access rules.
+                        if p.id == "g4f":
+                            continue
+                        break  # other providers share one API key across models
                     primary = p is order[0] and model == queue_head and _cooldown.get(f"{p.id}:{model}", 0) <= time.monotonic()
                     if (isinstance(e, ProviderError) and e.status == 429 and primary and retries < RATE_RETRIES
                             and deadline - time.monotonic() > 15):

@@ -206,7 +206,15 @@ def _answer_stream(user_id: int, chat_id: int, mid: int, mode: str, lang: str, p
                 if not text:  # the model failed after its tools already produced cards
                     text, approved = ("Вот что я нашёл в Raven." if lang == "ru" else "Here’s what I found in Raven."), True
                 elif tools.unsafe_reply(text, ai.build_system(mode, lang) + rules):
+                    if sent and not blocked:
+                        yield _sse({"type": "answer_reset"})
                     text, cards, trace = refusal, [], []
+                    # Never publish the flagged answer. Rebuild progress from the student's own records.
+                    if any(s.get("ok") and s.get("tool") in {"tests", "skill_stats", "mistakes", "show_progress"}
+                           for s in final["trace"]):
+                        with SessionLocal() as db:
+                            cards, text = tools.execute(db, user_id, [tools.Call(name="progress")], skills, lang)
+                        approved = True
                 else:
                     approved = True
         except ai.ProviderError as exc:
