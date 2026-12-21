@@ -370,10 +370,11 @@ async def scheduler():
 
 @serialized
 def check_lock(token, path):
-    uid = decode_access_token(token)
-    if uid is None:
+    claims = decode_access_token(token)
+    if claims is None:
         return
     with SessionLocal() as db:
+        uid, _ = claims
         lock = active(db, uid)
         if not lock:
             return

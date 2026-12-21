@@ -233,7 +233,7 @@
 - **Хаб в памяти процесса** (dict `exam_id → set[WebSocket]` + `asyncio.Lock`). Деплой — один uvicorn‑воркер (`WEB_CONCURRENCY=1`, так в Dockerfile), поэтому этого достаточно.
   - ⚠️ Если когда‑нибудь будет >1 воркера — нужен Redis pub/sub. Заложить интерфейс `ExamBus` (publish/subscribe), чтобы позже заменить реализацию без переписывания логики.
 - **Фоллбек**: если WebSocket не поднялся (корпоративный прокси), клиент переходит на polling `GET /api/exams/{id}/state` раз в 2 с (ответы и так идут обычными HTTP‑запросами).
-- **Nginx/Caddy**: в инструкции по деплою добавить проксирование `Upgrade`/`Connection` для `/api/ws/` (и `proxy_read_timeout` ≥ 2 ч). В `webpack.config.js` для дев‑сервера — `ws: true` в proxy.
+- **Nginx/Caddy**: в инструкции по деплою добавить проксирование `Upgrade`/`Connection` для `/api/ws/` (и `proxy_read_timeout` ≥ 2 ч). В `vite.config.mjs` для дев‑сервера — `ws: true` в proxy.
 
 ### 6.2. Часы
 - Каждое сообщение сервера содержит `serverNow` (мс). Клиент считает смещение `offset = serverNow - Date.now()` (медиана последних 5 замеров, NTP‑подобно: учитывать половину RTT пинга).
@@ -390,7 +390,7 @@ WS     /api/ws/exams/{id}?ticket=...
 | `api.js` | Обработка `423 Locked` → переход в режим блокировки. |
 | `deps.py` + все роутеры ученика | Зависимость `exam_lock` с белым списком; урезанный `/api/me/state` в режиме экзамена. |
 | Новые хуки | `useExamGuard` (фокус/вкладка/полноэкранный режим/копирование), `useDevtoolsDetector` (§5.7), `useNavigationLock`. |
-| Деплой | Проксирование WebSocket в nginx/Caddy, `ws: true` в webpack dev proxy, заметка про `WEB_CONCURRENCY=1`. |
+| Деплой | Проксирование WebSocket в nginx/Caddy, `ws: true` в Vite dev proxy, заметка про `WEB_CONCURRENCY=1`. |
 | i18n | Новый файл `i18n.exam.ru.js`. |
 
 ---

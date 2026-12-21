@@ -1,5 +1,21 @@
 // Russian strings for study planning, saved questions, smart drills, quick actions and teacher insights.
 export default {
+  'Similar questions': 'Похожие задания', 'Time analysis': 'Анализ времени',
+  'No recorded question times in this period.': 'За этот период нет замеров времени по заданиям.',
+  'Average time': 'В среднем', 'SAT pace': 'Темп SAT',
+  'Longer than average SAT pace · {n} of {total}': 'Дольше ориентира · {n} из {total}',
+  'Most time spent': 'На что ушло больше всего времени',
+  'Active time per question in minutes and seconds. SAT pace is the module average, not a limit.': 'Время на экране в минутах и секундах. Темп SAT рассчитан по длительности модуля и служит ориентиром.',
+  'Skill map': 'Карта навыков',
+  'Select a skill to practice. Accuracy uses the latest answer per question.': 'Выберите навык для тренировки. Точность рассчитана по последнему ответу на каждый вопрос.',
+  'Daily plan complete': 'План на сегодня выполнен',
+  'Tasks today: {n} of {total}': 'Задачи на сегодня · {n} из {total}',
+  'Goal reached': 'Цель достигнута', '{n} points to goal': 'До цели · {n}',
+  'Active day': 'Было занятие', 'Less': 'Меньше', 'More': 'Больше', 'mo': 'мес.',
+  'Color shows activity and latest answers per day. Darkest green starts at 20.': 'Цвет показывает активность и число последних ответов за день. Самый насыщенный зелёный — от 20 ответов.',
+  'Install Raven': 'Установить Raven',
+  'Open Raven over HTTPS to install it on your phone.': 'Для установки на телефон откройте Raven по HTTPS.',
+  'On iPhone, use Share → Add to Home Screen. On Android, open the browser menu and choose Install app.': 'На iPhone нажмите «Поделиться» → «На экран Домой». На Android откройте меню браузера и выберите «Установить приложение».',
   // navigation & quick actions
   'Study': 'Учёба', 'Review': 'Повторение', 'Classroom': 'Классы', 'Account': 'Аккаунт',
   'Go to': 'Перейти', 'Actions': 'Действия', 'Quick actions': 'Быстрые действия', 'Search': 'Поиск',

@@ -36,18 +36,18 @@ def needs_rehash(hashed: str) -> bool:
 DUMMY_HASH = hash_password("raven-dummy-password")
 
 
-def create_access_token(user_id: int) -> tuple[str, int]:
+def create_access_token(user_id: int, sid: str) -> tuple[str, int]:
     s = get_settings()
     now = utcnow()
     exp = now + timedelta(minutes=s.access_token_minutes)
     token = jwt.encode(
-        {"sub": str(user_id), "iat": now, "exp": exp, "typ": "access", "jti": secrets.token_hex(8)},
+        {"sid": sid, "sub": str(user_id), "iat": now, "exp": exp, "typ": "access", "jti": secrets.token_hex(8)},
         s.resolved_secret(), algorithm=ALGORITHM,
     )
     return token, s.access_token_minutes * 60
 
 
-def decode_access_token(token: str) -> int | None:
+def decode_access_token(token: str) -> tuple[int, str] | None:
     try:
         data = jwt.decode(token, get_settings().resolved_secret(), algorithms=[ALGORITHM], options={"require": ["exp", "sub"]})
     except jwt.PyJWTError:
@@ -55,7 +55,7 @@ def decode_access_token(token: str) -> int | None:
     if data.get("typ") != "access":
         return None
     try:
-        return int(data["sub"])
+        return int(data["sub"]), data["sid"]
     except (KeyError, ValueError):
         return None
 

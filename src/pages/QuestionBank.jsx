@@ -1,3 +1,4 @@
+import { Similar } from '../components/PracticeInsights';
 import { strategies } from '../subjects';
 import Coach from '../components/Coach';
 import { useEffect, useMemo, useState } from 'react';
@@ -36,6 +37,7 @@ function QuestionModal({ q, onClose, onNext }) {
         {checked && (
           <>
             <div style={{ fontWeight: 600, marginTop: 10, color: ok ? 'var(--good)' : 'var(--bad)' }}>{t(ok ? 'Correct!' : 'Not quite.')}</div>
+            {!ok && <Similar q={q} />}
             <Explanation q={q} onAskTutor={askTutor} />
           </>
         )}

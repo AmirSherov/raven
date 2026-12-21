@@ -21,7 +21,7 @@ from ..models import GroupMember, User
 from ..models.exam import Exam, ExamItem, Participant
 from ..schemas.base import ms
 from ..schemas.exam import Action, Answer, Config, Signal
-from ..security import decode_access_token
+from ..deps import authenticated_user
 from ..services import blueprint, classroom
 from ..services import exam_reports as report
 from ..services import exams as svc
@@ -419,9 +419,13 @@ async def events(eid: int, request: Request):
     try:
         data = await request.json()
         token = request.headers.get("authorization", "").partition(" ")[2] or data.get("token", "")
-        uid = decode_access_token(token)
-        require(uid, "Invalid token", 401)
-        return await run_in_threadpool(signal_event, eid, uid, Signal(**data))
+        def deliver():
+            with SessionLocal() as db:
+                user = authenticated_user(db, token)
+                require(user, "Invalid token", 401)
+                uid = user.id
+            return signal_event(eid, uid, Signal(**data))
+        return await run_in_threadpool(deliver)
     except (ValueError, TypeError, AttributeError):
         raise HTTPException(422, "Invalid signal")
 

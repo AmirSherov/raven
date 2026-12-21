@@ -1,3 +1,4 @@
+import { Similar } from '../components/PracticeInsights';
 import Coach from '../components/Coach';
 import { useMemo, useState } from 'react';
 import { useStore } from '../store';
@@ -69,10 +70,11 @@ export default function Mistakes() {
             <button className="btn btn-outline btn-sm" onClick={() => start(list, `${t(skillIndex[skill].name)} · ${t('second chance')}`)}>{t("Retry this skill")}</button>
           </div>
           {list.slice(0, 5).map((it) => (
-            <div key={it.q.id} className="row">
+            <div key={it.q.id} className="row result-answer">
               <span className={`chip ${it.q.difficulty}`}>{t(it.q.difficulty)}</span>
               <div className="grow"><div className="clamp">{it.q.prompt}</div></div>
               <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{t.date(it.at)}</span>
+              <Similar q={it.q} />
             </div>
           ))}
           {list.length > 5 && <div className="muted" style={{ paddingTop: 8 }}>{t('+ {n} more', { n: list.length - 5 })}</div>}

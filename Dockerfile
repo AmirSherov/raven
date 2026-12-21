@@ -6,7 +6,7 @@ FROM node:22-alpine AS web
 WORKDIR /web
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY webpack.config.js ./
+COPY index.html vite.config.mjs ./
 COPY public ./public
 COPY src ./src
 RUN npm run build

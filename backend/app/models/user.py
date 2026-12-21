@@ -43,6 +43,8 @@ class StudentProfile(Base):
     lang: Mapped[str] = mapped_column(String(4), default="en")
     theme: Mapped[str | None] = mapped_column(String(8))  # light | dark | None = follow device
     daily_goal: Mapped[int | None] = mapped_column(Integer)  # questions per day; None = default (20)
+    tutor_mode: Mapped[str | None] = mapped_column(String(16))
+    tutor_provider: Mapped[str | None] = mapped_column(String(24))
     onboarded_at: Mapped[datetime | None] = mapped_column(UTCDateTime)  # finished (or skipped) the first-run setup
 
     user: Mapped[User] = relationship(back_populates="profile")
@@ -56,6 +58,7 @@ class RefreshToken(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    session_key: Mapped[str | None] = mapped_column(String(32))
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime)

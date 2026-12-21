@@ -1,3 +1,4 @@
+import { Similar } from '../components/PracticeInsights';
 import { useState } from 'react';
 import { useStore, updateSession, finishSession, setSessionAnswer } from '../store';
 import { getQuestion, isCorrect } from '../data/bank';
@@ -91,6 +92,7 @@ export default function SecondChance({ id }) {
               <div className="muted">{t(isCorrect(q, resp) ? 'This question has been removed from your mistakes.' : 'The answer will be shown in the explanation step.')}</div>
             </div>
           )}
+          {stage === 'explained' && <Similar q={q} exclude={session.qids} />}
           {stage === 'explained' && <Explanation q={q} onAskTutor={askTutor} />}
         </div>
       </div>

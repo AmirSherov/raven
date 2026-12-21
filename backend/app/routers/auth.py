@@ -1,7 +1,9 @@
+import secrets
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -19,16 +21,17 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 REUSE_GRACE = timedelta(seconds=30)  # two tabs refreshing at once must not look like token theft
 
 
-def issue_tokens(db: Session, user: User, request: Request) -> dict:
+def issue_tokens(db: Session, user: User, request: Request, sid: str | None = None) -> dict:
+    sid = sid or secrets.token_hex(16)
     s = get_settings()
     raw, digest = new_refresh_token()
     db.add(RefreshToken(
-        user_id=user.id, token_hash=digest, expires_at=utcnow() + timedelta(days=s.refresh_token_days),
+        session_key=sid, user_id=user.id, token_hash=digest, expires_at=utcnow() + timedelta(days=s.refresh_token_days),
         user_agent=(request.headers.get("user-agent") or "")[:255], ip=client_ip(request),
     ))
     db.execute(delete(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.expires_at < utcnow()))
     db.commit()
-    access, ttl = create_access_token(user.id)
+    access, ttl = create_access_token(user.id, sid)
     return TokenOut(access_token=access, refresh_token=raw, expires_in=ttl, user=user_out(user)).model_dump(by_alias=True, mode="json")
 
 
@@ -45,7 +48,13 @@ def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
     register_limiter.hit(ip)
     user = User(email=email, name=body.name, password_hash=hash_password(body.password), last_login_at=utcnow(), profile=StudentProfile(lang=body.lang))
     db.add(user)
-    db.commit()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        if db.scalar(select(User.id).where(User.email == email)):
+            raise HTTPException(409, "An account with this email already exists")
+        raise
     return issue_tokens(db, user, request)
 
 
@@ -87,15 +96,24 @@ def refresh(body: RefreshIn, request: Request, db: Session = Depends(get_db)):
     user = db.get(User, row.user_id)
     if not user or not user.is_active:
         raise invalid
-    row.revoked_at = now
-    return issue_tokens(db, user, request)
+    changed = db.execute(update(RefreshToken).where(
+        RefreshToken.id == row.id, RefreshToken.token_hash == row.token_hash,
+        RefreshToken.revoked_at.is_(None),
+    ).values(revoked_at=now))
+    if changed.rowcount != 1:
+        raise invalid
+    return issue_tokens(db, user, request, row.session_key)
 
 
 @router.post("/logout", status_code=204)
 def logout(body: RefreshIn, db: Session = Depends(get_db)):
     row = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == hash_token(body.refresh_token)))
-    if row and row.revoked_at is None:
-        row.revoked_at = utcnow()
+    if row:
+        if row.session_key:
+            db.execute(delete(RefreshToken).where(
+                RefreshToken.user_id == row.user_id, RefreshToken.session_key == row.session_key))
+        else:
+            db.delete(row)
         db.commit()
     return Response(status_code=204)
 

@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useStore, streak, bestStreak, daysUntil, skillStats, answeredToday, answersByDay, estimateScore, xpOf, dueMistakes } from '../store';
 import { go } from '../router';
 import { useT } from '../i18n';
-import { LineChart, Heatmap, Ring } from '../components/Charts';
+import { LineChart, Ring } from '../components/Charts';
 import { Icon } from '../components/Icons';
 import { skillIndex } from '../data/taxonomy';
 import { subjects, subjectStats } from '../subjects';
+import { Calendar, SkillMap } from '../components/StudyOverview';
 import Coach from '../components/Coach';
 import ClassesDashboardCard from './classes/DashboardCard';
 import { filteredQids, launch, smartQids, weakSkills, startDiagnostic } from '../practice';
@@ -13,21 +14,26 @@ import { startSecondChance } from './Results';
 import { usePlan, refreshPlan, startTask, todayIso, tasksOn } from '../planState';
 import { TaskRow } from './StudyPlan';
 
-function Focus({ resume, next, answered }) {
+function Focus({ resume, next, answered, tasks }) {
   const t = useT();
+  const completed = tasks.filter(task => task.status === 'done').length;
   const diagnostic = !answered && !next;
   const title = resume?.config.title || (next ? t(next.title) : t(diagnostic ? 'SAT diagnostic' : 'Smart drill'));
   const info = resume ? t('{a} of {b} answered', { a: Object.keys(resume.answers).length, b: resume.qids.length })
     : next ? t('{n} questions · ~{m} min', { n: next.count, m: next.minutes })
     : diagnostic ? t('20 questions · 30 min') : t('10 questions · Untimed');
   const start = () => {
-    if (resume) return go('test/' + resume.id);
+    if (resume) return go((resume.config.mode === 'retry' ? 'retry/' : 'test/') + resume.id);
     if (next) return startTask(next, t);
     if (diagnostic) return startDiagnostic(title);
     if (!launch(title, smartQids(), { mode: 'smart', timed: false })) go('practice');
   };
   return <section className="rv-focus">
-    <div className="rv-kicker"><Icon.bolt />{t(resume ? 'Continue studying' : next ? "Today's focus" : 'Recommended practice')}</div>
+    <div className="rv-kicker"><Icon.bolt />{t(resume ? 'Continue studying' : completed && completed === tasks.length ? 'Daily plan complete' : "Today's focus")}</div>
+    {!!tasks.length && <div className="focus-progress">
+      <span>{t('Tasks today: {n} of {total}', { n: completed, total: tasks.length })}</span>
+      <progress aria-label={t("Today's study plan")} max={tasks.length} value={completed} />
+    </div>}
     <h2>{title}</h2>
     <div className="rv-info"><Icon.clock />{info}</div>
     <div className="rv-focus-actions">
@@ -55,29 +61,6 @@ function SubjectCards({ stats }) {
   </>;
 }
 
-function Activity({ attempts, activity }) {
-  const t = useT();
-  const [range, setRange] = useState(7);
-  const days = answersByDay(attempts, range);
-  const max = Math.max(5, ...days.map((d) => d.n));
-  const count = days.reduce((n, d) => n + d.n, 0);
-  return <section className="card">
-    <div className="card-head">
-      <h3>{t('Practice activity')}</h3>
-      <div className="seg seg-sm">{[7, 14, 30].map((n) => <button key={n} aria-pressed={range === n} className={range === n ? 'on' : ''} onClick={() => setRange(n)}>{n}{t('d')}</button>)}</div>
-    </div>
-    <p className="muted">{count} {t.n(count, 'question')} · {t('Latest answer per question')}</p>
-    <div className="rv-bars">{days.map((d, i) => {
-      const date = t.date(d.day, { month: 'short', day: 'numeric' });
-      return <div key={d.day} title={date + ' · ' + d.n} aria-label={date + ' · ' + d.n}>
-        <i style={{ height: Math.max(2, d.n / max * 90) + '%', opacity: d.n ? 1 : 0.24 }} />
-        <small>{range === 7 ? t.date(d.day, { weekday: 'short' }) : i % (range === 14 ? 2 : 5) === 0 ? new Date(d.day).getDate() : ''}</small>
-      </div>;
-    })}</div>
-    <Heatmap activity={activity} weeks={16} />
-  </section>;
-}
-
 export default function Dashboard() {
   const t = useT();
   const { profile, sessions, attempts, activity, mistakes, bookmarks, user } = useStore();
@@ -87,6 +70,9 @@ export default function Dashboard() {
   const tasks = tasksOn(data, today);
   const next = tasks.find((x) => x.status === 'todo');
   const paused = sessions.filter((x) => x.status === 'in_progress' && x.config.mode !== 'retry');
+  const resume = next
+    ? sessions.find(x => x.status === 'in_progress' && x.config.planTaskId === next.id)
+    : paused[0];
   const done = sessions.filter((x) => x.status === 'done' && x.config.mode !== 'retry' && x.score).sort((a, b) => a.finishedAt - b.finishedAt);
   const points = done.filter((x) => x.qids.length >= 20 && x.score.math != null && x.score.rw != null)
     .map((x) => ({ value: x.score.total, label: t.date(x.finishedAt, { month: 'short', day: 'numeric' }) }));
@@ -130,12 +116,23 @@ export default function Dashboard() {
     </header>
 
     <div className="rv-columns">
-      <Focus resume={paused[0]} next={next} answered={all.length} />
-      <section className="card rv-coach">
-        <h2><Icon.tutor /> Raven AI</h2>
-        <p>{tip}</p>
-        {weak && <button className="rv-five" onClick={() => launch(t(skillIndex[weak.id].name), filteredQids({ skill: weak.id }, 5), { mode: 'skill', timed: false })}>{t('Practice five')} <Icon.arrow /></button>}
-        <Coach label={all.length ? 'Analyze progress' : 'Help me get started'} fallback={tip} />
+      <Focus resume={resume} tasks={tasks} next={next} answered={all.length} />
+      <section className="card score-goal">
+        <div className="card-head"><h3>{t('Score readiness')}</h3><button className="section-link" onClick={() => go('analytics')}>{t('Analytics')} <Icon.arrow /></button></div>
+        {(!est || est.partial) && <div className="goal-line">{t('Goal')} <b>{profile.goal}</b></div>}
+        {est && !est.partial && <>
+          <div className="goal-line"><b>{est.total}</b><span>{t('Goal')} <b>{profile.goal}</b></span></div>
+          <progress aria-label={t('Goal')} max={profile.goal - 400} value={Math.max(0, est.total - 400)} />
+          <b>{est.total >= profile.goal ? t('Goal reached') : t('{n} points to goal', { n: profile.goal - est.total })}</b>
+        </>}
+        {est ? <>
+          {!est.partial && <p className="muted">{t('Estimated score')} · {est.low}–{est.high}</p>}
+          <div className="split"><div><small>{t('Reading & Writing')}</small><b>{est.rw ?? '—'}</b></div><div><small>{t('Math')}</small><b>{est.math ?? '—'}</b></div></div>
+          <p className="muted">{t(est.partial ? 'Practice both sections for a full estimate.' : 'The total is a live estimate from your answers, not a guarantee.')}</p>
+        </> : <>
+          <p className="muted">{t('Answer at least 5 questions in a section to unlock your estimate.')}</p>
+          <button className="btn btn-outline" onClick={() => startDiagnostic(t('Diagnostic test'))}>{t('Take the diagnostic')}</button>
+        </>}
       </section>
     </div>
 
@@ -146,7 +143,6 @@ export default function Dashboard() {
         <small>{sub}</small>
       </div>)}
     </div>
-    <SubjectCards stats={stats} />
 
     <div className="rv-columns rv-lower">
       <div className="rv-stack">
@@ -161,24 +157,18 @@ export default function Dashboard() {
           {data && !data.settings && <button className="btn btn-outline" onClick={() => go('plan')}>{t('Build my study plan')}</button>}
           {data?.settings && !tasks.length && <p className="muted">{t('Rest day')}</p>}
           {tasks.map((x) => <TaskRow key={x.id} task={x} compact />)}
-          {paused.slice(1, 4).map((x) => <div key={x.id} className="row"><div className="grow">{x.config.title}</div>
+          {paused.filter(x => x !== resume).slice(0, 3).map((x) => <div key={x.id} className="row"><div className="grow">{x.config.title}</div>
             <button className="btn btn-ghost" onClick={() => go('test/' + x.id)}>{t('Resume')}</button></div>)}
         </section>
-        <Activity attempts={attempts} activity={activity} />
+        <Calendar attempts={attempts} activity={activity} />
         {points.length > 0 && <section className="card"><h3>{t('Score progress')}</h3><LineChart points={points} goal={profile.goal} goalLabel={t('Goal')} /></section>}
       </div>
       <div className="rv-stack">
-        <section className="card">
-          <div className="card-head"><h3>{t('Score readiness')}</h3><button className="section-link" onClick={() => go('analytics')}>{t('Analytics')} <Icon.arrow /></button></div>
-          {est ? <>
-            <div className="estimate"><b>{est.total}</b><span>{est.low}–{est.high}</span></div>
-            <div className="muted">{t('Goal')} {profile.goal} · {t('Estimated score')}</div>
-            <div className="split"><div><small>{t('Reading & Writing')}</small><b>{est.rw ?? '—'}</b></div><div><small>{t('Math')}</small><b>{est.math ?? '—'}</b></div></div>
-            <p className="muted">{t(est.partial ? 'Practice both sections for a full estimate.' : 'The total is a live estimate from your answers, not a guarantee.')}</p>
-          </> : <>
-            <p className="muted">{t('Answer at least 5 questions in a section to unlock your estimate.')}</p>
-            <button className="btn btn-outline" onClick={() => startDiagnostic(t('Diagnostic test'))}>{t('Take the diagnostic')}</button>
-          </>}
+        <section className="card rv-coach">
+          <h2><Icon.tutor /> Raven AI</h2>
+          <p>{tip}</p>
+          {weak && <button className="rv-five" onClick={() => launch(t(skillIndex[weak.id].name), filteredQids({ skill: weak.id }, 5), { mode: 'skill', timed: false })}>{t('Practice five')} <Icon.arrow /></button>}
+          <Coach label={all.length ? 'Analyze progress' : 'Help me get started'} fallback={tip} />
         </section>
         <section className="card"><h3>{t('Review queue')}</h3>
           <div className="row"><div className="grow">{t('{n} open mistakes', { n: count })}</div><button className="section-link" onClick={() => go('mistakes')}>{t('Open')}</button></div>
@@ -188,6 +178,8 @@ export default function Dashboard() {
         </section>
       </div>
     </div>
+    <SkillMap stats={stats} />
+    <SubjectCards stats={stats} />
     {user.role === 'student' && <ClassesDashboardCard />}
   </div>;
 }

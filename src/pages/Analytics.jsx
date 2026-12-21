@@ -1,3 +1,4 @@
+import { Pace } from '../components/PracticeInsights';
 import Coach from '../components/Coach';
 import { useMemo, useState } from 'react';
 import { subjects, subjectStats } from '../subjects';
@@ -72,6 +73,7 @@ export default function Analytics() {
           goal={series === 'total' ? profile.goal : null} goalLabel={t('Goal')} />
           : <button className="btn btn-outline" onClick={() => go('practice')}>{t('Take a test')}</button>}
       </div>
+      <Pace sessions={sessions} since={since} />
       <div className="rv-subjects" style={{ margin: '16px 0' }}>
         {summary.map((s) => <button key={s.id} className={'card rv-subject ' + s.id} onClick={() => go('skills/' + s.id)}>
           <span className="grow"><b>{t(s.name)}</b><small>{s.attempted} {t.n(s.attempted, 'question')}</small></span>

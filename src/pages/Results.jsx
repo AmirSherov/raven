@@ -1,3 +1,4 @@
+import { Pace, Similar } from '../components/PracticeInsights';
 import Coach from '../components/Coach';
 import { useStore, createSession } from '../store';
 import { getQuestion, isCorrect } from '../data/bank';
@@ -118,6 +119,7 @@ export default function Results({ id }) {
         </div>
       </div>}
 
+      <Pace sessions={[session]} single />
       {wrong.length > 0 && (
         <div className="card accent" style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
           <div style={{ flex: 1, minWidth: 220 }}>
@@ -133,18 +135,19 @@ export default function Results({ id }) {
         {rows.map((r) => {
           const blank = r.resp == null || r.resp === '';
           return (
-            <div key={r.q.id} className="row">
+            <div key={r.q.id} id={'answer-' + r.i} className="row result-answer">
               <div className="q-num" style={{ background: r.ok ? 'var(--good)' : blank ? 'var(--surface-3)' : 'var(--bad)', color: blank && !r.ok ? 'var(--text)' : '#fff' }}>{r.i + 1}</div>
               <div className="grow">
                 <div className="ttl" style={{ fontSize: 14 }}>{t(skillIndex[r.q.skill].name)}</div>
                 <div className="clamp">{r.q.prompt}</div>
               </div>
-              {session.times?.[r.q.id] > 0 && <span className="muted tnum hide-sm" title={t('Time spent')}>{fmtSecs(session.times[r.q.id])}</span>}
+              {session.times?.[r.q.id] > 0 && <span className="muted tnum" title={t('Time spent')}>{fmtSecs(session.times[r.q.id])}</span>}
               <span className={`chip ${r.q.difficulty} hide-sm`}>{t(r.q.difficulty)}</span>
               <span className="row-status" style={{ color: r.ok ? 'var(--good)' : 'var(--bad)' }}>
                 {r.ok ? t('Correct') : blank ? t('Omitted') : `${t('Incorrect')} (${r.q.type === 'spr' ? r.resp : String.fromCharCode(65 + Number(r.resp))})`}
               </span>
               <button className="section-link" onClick={() => go('tutor?q=' + encodeURIComponent(r.q.id) + (blank ? '' : '&a=' + encodeURIComponent(r.resp)))}>{t('Explain')}</button>
+              {!r.ok && <Similar q={r.q} exclude={session.qids} />}
             </div>
           );
         })}

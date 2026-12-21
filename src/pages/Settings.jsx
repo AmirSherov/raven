@@ -1,3 +1,4 @@
+import Install from '../components/Install';
 import { useRef, useState } from 'react';
 import { useStore, updateProfile, resetAll, resolveTheme, setTheme, uploadAvatar, removeAvatar, changePassword, deleteAccount, logout } from '../store';
 import { useT } from '../i18n';
@@ -139,6 +140,7 @@ export default function Settings() {
           </div>
         </div>
       </div>
+      <Install />
       <PasswordCard />
       <div className="card" style={{ maxWidth: 620, marginTop: 16 }}>
         <h3>{t('Account')}</h3>
