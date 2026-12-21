@@ -20,7 +20,7 @@ if (!Array.isArray(data.questions) || !data.questions.length) err(null, 'missing
 const skillMeta = {};
 for (const d of data.domains || []) for (const s of d.skills || []) skillMeta[s.id] = { domain: d.id, section: d.section };
 const sourceIds = new Set((data.sources || []).map((s) => s.id));
-const EXPECTED_PER_SKILL = 120;
+
 
 const NUM = /^-?\d+(\.\d+)?$/;
 const FRAC = /^-?\d+\/\d+$/;
@@ -127,7 +127,8 @@ for (const s of Object.keys(skillMeta)) {
   const c = counts[s];
   if (!c) { err(null, `skill ${s} has no questions`); continue; }
   const tot = c.easy + c.medium + c.hard;
-  if (tot < EXPECTED_PER_SKILL) err(null, `skill ${s} has ${tot} questions (expected ${EXPECTED_PER_SKILL})`);
+  const expected = skillMeta[s].section === 'math' || s === 'coe-quant' ? 180 : 126;
+  if (tot < expected) err(null, `skill ${s} has ${tot} questions (expected ${expected})`);
   if (Math.max(c.easy, c.medium, c.hard) - Math.min(c.easy, c.medium, c.hard) > 1) err(null, `skill ${s} difficulty split is unbalanced: ${c.easy}/${c.medium}/${c.hard}`);
 }
 const sprShare = mathTotal ? spr / mathTotal : 0;

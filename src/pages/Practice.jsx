@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useStore, createSession, getState } from '../store';
-import { filterQuestions } from '../data/bank';
+import { practiceForms } from '../data/practiceForms';
+import { allQuestions, filterQuestions } from '../data/bank';
 import { go } from '../router';
 import { makeRng } from '../data/rng';
 import photo2 from '../assets/student-2.jpg';
@@ -56,6 +57,9 @@ export const PRESETS = [
 export default function Practice() {
   const t = useT();
   const profile = useStore((s) => s.profile);
+  const sessions = useStore((s) => s.sessions);
+  const questions = allQuestions();
+  const forms = useMemo(() => practiceForms(questions), [questions]);
   const [level, setLevel] = useState('hard-easy');
   const [source, setSource] = useState('all');
   const [region, setRegion] = useState(profile.region || 'US');
@@ -114,6 +118,32 @@ export default function Practice() {
           </div>
         </div>
       </div>
+
+      {forms.length > 0 && (
+        <section className="card" style={{ marginTop: 20 }}>
+          <h2>{t('Numbered practice tests')}</h2>
+          <p className="muted">{t('54 Reading & Writing + 44 Math · 2 h 14 min. Each test has different questions. Only the timer setting applies.')}</p>
+          <div className="grid g4" style={{ marginTop: 14 }}>
+            {forms.map((qids, i) => {
+              const number = i + 1;
+              const title = t('Practice test {n}', { n: number });
+              const previous = sessions.find(s => s.config.formNumber === number);
+              const resume = previous?.status === 'in_progress';
+              const open = () => {
+                if (resume) return go('test/' + previous.id);
+                const cfg = { ...PRESETS[0].cfg, formNumber: number, timed, title, level: 'all', region: 'all', source: 'all' };
+                if (!timed) cfg.minutes = null;
+                go('test/' + createSession(cfg, qids));
+              };
+              return (
+                <button key={number} className="btn btn-outline" onClick={open}>
+                  {title} · {resume ? t('Resume') : previous ? t('Retake') : t('Start')}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <h2 className="section">{t('Test formats')}</h2>
       <div className="grid g4">

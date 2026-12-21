@@ -32,6 +32,7 @@ export function authored(rng, it) {
   const parts = [`Choice ${letterOf(0)} is the best answer. ${it.why}`];
   (it.no || []).forEach((reason, k) => { if (reason) parts.push(`Choice ${letterOf(k + 1)} is incorrect because ${reason}`); });
   const q = { passage: it.passage, prompt: it.prompt, choices, answer, explanation: parts.join(' ') };
+  if (it.investigation) q.investigation = it.investigation;
   if (it.html) q.passageHtml = true;
   if (it.table) q.table = it.table;
   return q;

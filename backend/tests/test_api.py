@@ -68,7 +68,7 @@ def test_bank_and_progress(client):
     assert client.get("/api/questions").status_code == 401
     r = client.get("/api/questions", headers=h)
     qs = r.json()["questions"]
-    assert len(qs) == 2340
+    assert len(qs) == 3120
     etag = r.headers["etag"]
     assert client.get("/api/questions", headers={**h, "If-None-Match": etag}).status_code == 304
 
@@ -180,7 +180,7 @@ def test_admin(client, admin):
     assert client.get("/api/admin/stats").status_code == 401
 
     st = client.get("/api/admin/stats", headers=ah).json()
-    assert st["users"]["total"] >= 2 and st["questions"]["active"] == 3120 and len(st["signups"]) == 14
+    assert st["users"]["total"] >= 2 and st["questions"]["active"] == 4140 and len(st["signups"]) == 14
 
     users = client.get("/api/admin/users?q=victim", headers=ah).json()
     assert users["total"] == 1
@@ -207,9 +207,9 @@ def test_admin(client, admin):
     q = created.json()
     assert q["section"] == "rw" and q["domain"] == "info" and q["answer"] == "2"
     bank = client.get("/api/questions", headers=sh).json()["questions"]
-    assert len(bank) == 2341 and next(x for x in bank if x["id"] == q["id"])["answer"] == 2
+    assert len(bank) == 3121 and next(x for x in bank if x["id"] == q["id"])["answer"] == 2
     assert client.put(f"/api/admin/questions/{q['id']}", headers=ah, json={**new_q, "isActive": False}).json()["isActive"] is False
-    assert len(client.get("/api/questions", headers=sh).json()["questions"]) == 2340
+    assert len(client.get("/api/questions", headers=sh).json()["questions"]) == 3120
     assert client.get("/api/admin/questions?section=rw&q=what", headers=ah).json()["total"] >= 1
     assert client.delete(f"/api/admin/questions/{q['id']}", headers=ah).status_code == 204
     # answered questions can't be hard-deleted
@@ -227,7 +227,7 @@ def test_spa_fallback(client):
 
 def test_public_stats_and_waitlist(client, admin):
     s = client.get("/api/public/stats").json()
-    assert s == {"questions": 3120, "skills": 26, "domains": 8}
+    assert s == {"questions": 4140, "skills": 26, "domains": 8}
 
     assert client.post("/api/waitlist", json={"email": "Teacher@School.org", "lang": "ru"}).status_code == 204
     assert client.post("/api/waitlist", json={"email": "teacher@school.org"}).status_code == 204  # idempotent

@@ -12,6 +12,7 @@
 import { NAMES, CITIES, STORES } from './contexts';
 
 import { MINUS, gcd, lcm, round4, num, fracA, fracD, sgn, par, SUP, tm, poly, piF, isInt, money, comma, TRIPLES } from './math-util';
+import { expansion } from './math-expansion';
 import { EXTRA } from './math-extra';
 
 // ---------------------------------------------------------------------------------------------
@@ -1550,8 +1551,9 @@ const sprAnswer = (ans) => {
 };
 
 // Build one math question body for a skill at a level. `slot` picks the template and SPR/MCQ format.
-export function buildMath(skill, level, slot, rng, region) {
-  const pool = MATH_TEMPLATES[skill][level];
+export function buildMath(skill, level, slot, rng, region, expanded = false) {
+  const basePool = MATH_TEMPLATES[skill][level];
+  const pool = expanded ? basePool.concat(expansion[skill]?.[level] || []) : basePool;
   const ctx = {
     region,
     who: rng.pick(NAMES[region]).split(' ')[0],
@@ -1590,13 +1592,17 @@ for (const skill of Object.keys(BASE_TEMPLATES)) {
   // Generation is sequential and deterministic, so remembering what was already produced lets us avoid
   // shipping two identical items in one skill (small parameter ranges can collide).
   const seenKeys = new Set();
+  const stems = new Set();
   MATH_GENERATORS[skill] = (rng, i, region, lvl) => {
-    if (i === 0) seenKeys.clear();
+    if (i === 0) { seenKeys.clear(); stems.clear(); }
     let q;
     for (let k = 0; k < 40; k++) {
-      q = buildMath(skill, LEVEL_KEYS[lvl], Math.floor(i / 3) + Math.floor(k / 4), rng, region);
+      q = buildMath(skill, LEVEL_KEYS[lvl], Math.floor(i / 3) + Math.floor(k / 4), rng, region, i >= 120);
       const key = `${q.prompt}|${JSON.stringify(q.table || "")}|${(q.choices || []).slice().sort().join("|")}|${q.type === "spr" ? q.answer : ""}`;
-      if (!seenKeys.has(key)) { seenKeys.add(key); return q; }
+      const stem = JSON.stringify([q.prompt, q.table]);
+      if (!seenKeys.has(key) && (i < 120 || !stems.has(stem))) {
+        stems.add(stem); seenKeys.add(key); return q;
+      }
     }
     throw new Error(`Could not produce a unique ${skill} item for slot ${i}`);
   };

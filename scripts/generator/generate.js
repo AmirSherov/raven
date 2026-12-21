@@ -1,7 +1,8 @@
 import { makeRng } from '../../src/data/rng';
-import { DOMAINS, skillIndex, QUESTIONS_PER_SKILL } from '../../src/data/taxonomy';
-import { RW_GENERATORS } from './rw';
+import { DOMAINS, skillIndex } from '../../src/data/taxonomy';
+import { authored, RW_GENERATORS } from './rw';
 import { MATH_GENERATORS } from './math';
+import { supplement } from './rw-supplement';
 import imported from './imported';
 
 const LEVELS = ['easy', 'medium', 'hard'];
@@ -15,7 +16,7 @@ function makeQuestion(skillId, i) {
   const region = Math.floor(i / 3) % 2 === 0 ? 'US' : 'Asia';
   const source = SOURCES[Math.floor(i / 6) % 3];
   const gen = meta.section === 'rw' ? RW_GENERATORS[skillId] : MATH_GENERATORS[skillId];
-  const body = gen(rng, i, region, lvl);
+  const body = supplement[skillId] && i >= 120 ? authored(rng, supplement[skillId][i - 120]) : gen(rng, i, region, lvl);
   return {
     id, number: i + 1, skill: skillId, domain: meta.domain, section: meta.section,
     difficulty: LEVELS[lvl], region, source, type: body.type || 'mcq', ...body,
@@ -27,8 +28,8 @@ export function generateAll() {
   const ALL = [];
   for (const d of DOMAINS) {
     for (const s of d.skills) {
-      for (let i = 0; i < QUESTIONS_PER_SKILL; i++) {
-        try { ALL.push(makeQuestion(s.id, i)); } catch (e) { console.error('Question generation failed', s.id, i, e); }
+      for (let i = 0; i < (supplement[s.id] ? 126 : 180); i++) {
+        ALL.push(makeQuestion(s.id, i));
       }
     }
   }

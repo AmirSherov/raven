@@ -3,7 +3,7 @@ import { generateAll } from './generator/generate';
 import { DOMAINS, SOURCES } from '../src/data/taxonomy';
 
 // Bump whenever the generated content changes; the backend uses it to re-sync existing databases.
-export const BANK_VERSION = '2026-12-v2';
+export const BANK_VERSION = '2026-12-v3';
 
 const COLUMNS = ['id', 'number', 'skill', 'domain', 'section', 'difficulty', 'region', 'source', 'type', 'passage', 'prompt', 'choices', 'answer', 'explanation'];
 

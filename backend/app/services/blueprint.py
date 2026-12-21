@@ -18,14 +18,18 @@ DOMAINS = {
 
 def reserve(db):
     """One-time split. Keep previously assigned, saved or attempted items available."""
-    key = "exam_pool_v1"
+    key = "exam_pool_v2"
     if db.get(AppMeta, key):
         return
     used = {qid for a in db.scalars(select(Assignment.practice)) for qid in (a or {}).get("qids", [])}
     for model in (Attempt, SessionQuestion, Bookmark):
         used.update(db.scalars(select(model.question_id).distinct()))
+    # Preserve the original split (91-120) on fresh installs as well as upgrades.
     groups = defaultdict(list)
-    for q in db.scalars(select(Question).where(Question.is_active).order_by(Question.number.desc(), Question.id)):
+    candidates = select(Question).where(Question.is_active).order_by(
+        Question.number.between(91, 120).desc(), Question.number.desc(), Question.id
+    )
+    for q in db.scalars(candidates):
         if not q.id.startswith("c-"):
             groups[q.skill_id, q.difficulty].append(q)
     if not groups:

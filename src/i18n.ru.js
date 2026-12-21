@@ -1,6 +1,10 @@
 // Russian UI translations. Keys are the English source strings.
 // SAT questions themselves stay in English, like the real exam.
 export default {
+  'Numbered practice tests': 'Готовые варианты',
+  'Practice test {n}': 'Тест №{n}',
+  'Retake': 'Повторить',
+  '54 Reading & Writing + 44 Math · 2 h 14 min. Each test has different questions. Only the timer setting applies.': '54 задания по чтению и письму и 44 по математике · 2 ч 14 мин. Вопросы между вариантами не повторяются. Из настроек выше действует только таймер.',
   // navigation & shell
   'Dashboard': 'Главная',
   'Home': 'Главная',

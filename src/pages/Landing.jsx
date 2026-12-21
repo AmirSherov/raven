@@ -1,3 +1,4 @@
+import { BANK_SIZE } from '../data/taxonomy';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import { go } from '../router';
@@ -79,7 +80,7 @@ export default function Landing({ demo }) {
   const root = useRef(null);
   const [menu, setMenu] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const [stats, setStats] = useState({ questions: 3120, skills: 26, domains: 8 });
+  const [stats, setStats] = useState({ questions: BANK_SIZE, skills: 26, domains: 8 });
   const nf = (n) => n.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US');
   const vars = { q: nf(stats.questions), s: stats.skills, d: stats.domains };
 

@@ -98,4 +98,4 @@ for (const d of DOMAINS) {
   for (const s of d.skills) skillIndex[s.id] = { ...s, domain: d.id, section: d.section };
 }
 
-export const QUESTIONS_PER_SKILL = 120;
+export const BANK_SIZE = 4140;
