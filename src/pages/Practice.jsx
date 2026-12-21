@@ -104,6 +104,7 @@ export default function Practice() {
 
       <div className="card" style={{ display: 'grid', gap: 18 }}>
         <div className="toolbar" style={{ margin: 0 }}>
+          <button className="btn btn-ghost btn-sm" onClick={() => go('tutor?topic=practice')}><Icon.tutor />{t.lang === 'ru' ? 'Подобрать с AI Tutor' : 'Plan with AI Tutor'}</button>
           <div className="field"><label>{t('Difficulty')}</label>
             <Seg value={level} onChange={setLevel} options={[['hard-easy', 'Hard → Easy'], ['hard', 'Hard'], ['medium', 'Medium'], ['easy', 'Easy'], ['all', 'Mixed']]} />
           </div>

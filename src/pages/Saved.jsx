@@ -1,3 +1,4 @@
+import { go } from '../router';
 import { useMemo, useState } from 'react';
 import { useStore, setBookmarkNote, toggleBookmark } from '../store';
 import { useT } from '../i18n';
@@ -28,7 +29,7 @@ function SavedItem({ q, note, open, onToggle }) {
           <Passage q={q} />
           <p className="q-prompt" style={{ margin: 0 }}>{q.prompt}</p>
           <Choices q={q} value={null} onChange={() => {}} reveal={reveal} locked />
-          {reveal ? <Explanation q={q} /> : <div><button className="btn btn-ghost btn-sm" onClick={() => setReveal(true)}>{t('Show answer')}</button></div>}
+          {reveal ? <Explanation q={q} onAskTutor={() => go('tutor?q=' + encodeURIComponent(q.id))} /> : <div><button className="btn btn-ghost btn-sm" onClick={() => setReveal(true)}>{t('Show answer')}</button></div>}
           <div className="field">
             <label htmlFor={'note-' + q.id}>{t('My note')}</label>
             <textarea id={'note-' + q.id} className="input" rows={2} maxLength={4000} value={note} onChange={(e) => setBookmarkNote(q.id, e.target.value)} placeholder={t('Why did you save it? A trick, a trap, a formula…')} />

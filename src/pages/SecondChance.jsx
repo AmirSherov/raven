@@ -14,6 +14,7 @@ import { useT } from '../i18n';
  */
 export default function SecondChance({ id }) {
   const session = useStore((s) => s.sessions.find((x) => x.id === id));
+  const [submission, setSubmission] = useState('');
   const [idx, setIdx] = useState(0);
   const t = useT();
   if (!session) return <div className="page"><div className="empty"><h3>{t('Review not found')}</h3><button className="btn btn-primary" onClick={() => go('mistakes')}>{t('Back to mistakes')}</button></div></div>;
@@ -28,10 +29,16 @@ export default function SecondChance({ id }) {
 
   const blocked = prev[q.id] != null && prev[q.id] !== '' ? (q.type === 'spr' ? [prev[q.id]] : [Number(prev[q.id])]) : [];
 
-  const check = () => {
-    finishSession(id, { stage: 'checked' });
+  const check = async () => {
+    setSubmission('pending');
+    try { await finishSession(id, { stage: 'checked' }); }
+    catch { setSubmission('failed'); return; }
+    setSubmission('');
     setIdx(0);
   };
+  if (submission) return <div className="page"><div className="empty" role="status">
+    {submission === 'pending' ? <div className="spinner" /> : <button className="btn btn-primary" onClick={check}>{t('Try again')}</button>}
+  </div></div>;
   const askTutor = () => {
     go(`tutor?q=${encodeURIComponent(q.id)}${resp != null && resp !== '' ? `&a=${encodeURIComponent(resp)}` : ''}`);
   };

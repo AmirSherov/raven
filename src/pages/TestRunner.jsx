@@ -39,10 +39,6 @@ export function modulesOf(session) {
   for (const m of mods) { if (m.section !== prev) { secNo += 1; modNo = 0; prev = m.section; } modNo += 1; m.sectionNo = secNo; m.moduleNo = modNo; }
   return mods;
 }
-const modKey = (id) => 'raven-mod-' + id;
-const loadMod = (id) => { try { return JSON.parse(localStorage.getItem(modKey(id))) || { m: 0, el: 0 }; } catch { return { m: 0, el: 0 }; } };
-const saveMod = (id, v) => { try { localStorage.setItem(modKey(id), JSON.stringify(v)); } catch { /* ignore */ } };
-
 const fmtTime = (s) => {
   s = Math.max(0, Math.floor(s));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
@@ -64,7 +60,9 @@ function PracticeRunner({ id }) {
   const elapsedRef = useRef(session?.elapsed || 0);
   const [, tick] = useState(0);
   const mods = session ? modulesOf(session) : null;
-  const modRef = useRef(loadMod(id)); // { m: module index, el: seconds used in it, brk: break seconds left | undefined, review: bool }
+  const [submission, setSubmission] = useState('');
+  const submitting = useRef(false);
+  const modRef = useRef(session?.moduleState || { m: 0, el: 0 }); // { m: module index, el: seconds used in it, brk: break seconds left | undefined, review: bool }
   const [tool, setTool] = useState({ calc: false, ref: false, hl: false });
   const [warned, setWarned] = useState(false);
 
@@ -85,8 +83,25 @@ function PracticeRunner({ id }) {
     if (c.qid && c.since) addQuestionTime(id, c.qid, (Date.now() - c.since) / 1000);
     qClock.current = { qid: c.qid, since: document.hidden ? 0 : Date.now() };
   };
-  const finishNow = () => { flushClock(); qClock.current = { qid: null, since: 0 }; updateSession(id, { elapsed: elapsedRef.current }); finishSession(id); go(session.config.mode === 'diagnostic' && !onboarded ? 'onboarding' : 'results/' + id); };
-  const setMod = (patch) => { modRef.current = { ...modRef.current, ...patch }; saveMod(id, modRef.current); tick((n) => n + 1); };
+  const finishNow = async () => {
+    if (submitting.current) return;
+    submitting.current = true;
+    setSubmission('pending');
+    flushClock();
+    qClock.current = { qid: null, since: 0 };
+    updateSession(id, { elapsed: elapsedRef.current, ...(mods && { moduleState: modRef.current }) });
+    try {
+      await finishSession(id);
+      go(session.config.mode === 'diagnostic' && !onboarded ? 'onboarding' : 'results/' + id);
+    } catch { submitting.current = false; setSubmission('failed'); }
+  };
+  const setMod = (patch) => {
+    modRef.current = { ...modRef.current, ...patch };
+    if (elapsedRef.current % 10 === 0 || 'm' in patch || 'review' in patch || ('brk' in patch && patch.brk == null)) {
+      updateSession(id, { moduleState: modRef.current });
+    }
+    tick((n) => n + 1);
+  };
   const nextModule = () => {
     const m = modRef.current.m;
     if (m >= mods.length - 1) { finishNow(); return; }
@@ -97,7 +112,7 @@ function PracticeRunner({ id }) {
   };
 
   useEffect(() => {
-    if (!session || session.status !== 'in_progress') return;
+    if (submission || !session || session.status !== 'in_progress') return;
     const timer = setInterval(() => {
       elapsedRef.current += 1;
       if (elapsedRef.current % 10 === 0) updateSession(id, { elapsed: elapsedRef.current });
@@ -110,7 +125,7 @@ function PracticeRunner({ id }) {
         }
         const el = st.el + 1;
         setMod({ el });
-        if (session.config.timed !== false && el >= mods[st.m].minutes * 60) nextModule();
+        if (session.config.timed !== false && el >= mods[Math.min(st.m, mods.length - 1)].minutes * 60) nextModule();
         return;
       }
       tick((n) => n + 1);
@@ -120,7 +135,7 @@ function PracticeRunner({ id }) {
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [id, session?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, session?.status, submission]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const liveQid = (() => {
     if (!session || session.status !== 'in_progress') return null;
@@ -139,6 +154,10 @@ function PracticeRunner({ id }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!session) return <div className="page"><div className="empty"><h3>{t('Test not found')}</h3><button className="btn btn-primary" onClick={() => go('practice')}>{t('Back to practice')}</button></div></div>;
+  if (submission) return <div className="page"><div className="empty" role="status">
+    {submission === 'pending' ? <div className="spinner" /> : <><h3>{t.lang === 'ru' ? 'Не удалось подтвердить отправку' : 'Submission could not be confirmed'}</h3>
+      <button className="btn btn-primary" onClick={finishNow}>{t('Try again')}</button></>}
+  </div></div>;
   if (session.status === 'done') { go('results/' + id); return null; }
 
   const mod = mods ? mods[Math.min(modRef.current.m, mods.length - 1)] : null;
@@ -159,7 +178,7 @@ function PracticeRunner({ id }) {
   const answerQ = (v) => setSessionAnswer(id, qid, v);
   const strike = (i) => toggleEliminated(id, qid, i);
   const toggleFlag = () => toggleSessionFlag(id, qid);
-  const saveExit = () => { updateSession(id, { elapsed: elapsedRef.current }); go('progress'); };
+  const saveExit = () => { updateSession(id, { elapsed: elapsedRef.current, ...(mods && { moduleState: modRef.current }) }); go('progress'); };
   const submit = () => finishNow();
 
   if (mods && modRef.current.brk != null) {

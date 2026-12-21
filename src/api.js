@@ -5,9 +5,25 @@ export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export const getTokens = () => { try { return JSON.parse(localStorage.getItem(TOKENS_KEY)) || null; } catch { return null; } };
-export const setTokens = (t) => { try { localStorage.setItem(TOKENS_KEY, JSON.stringify({ accessToken: t.accessToken, refreshToken: t.refreshToken })); } catch { /* storage unavailable */ } };
-export const clearTokens = () => { try { localStorage.removeItem(TOKENS_KEY); } catch { /* ignore */ } };
+// The browser keeps the refresh token in an HttpOnly cookie. Only a sign-in
+// marker crosses tabs. Older clients are migrated on the first refresh.
+let memory = null;
+export function getTokens() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TOKENS_KEY));
+    if (!saved) return memory;
+    if (saved.refreshToken) return { ...saved, accessToken: undefined };
+    return memory?.userId === saved.userId ? memory : saved;
+  } catch { return memory; }
+}
+export function setTokens(t) {
+  memory = { accessToken: t.accessToken, userId: t.user.id, cookie: true };
+  try { localStorage.setItem(TOKENS_KEY, JSON.stringify({ userId: t.user.id, cookie: true })); } catch { /* memory only */ }
+}
+export function clearTokens() {
+  memory = null;
+  try { localStorage.removeItem(TOKENS_KEY); } catch { /* memory only */ }
+}
 export const TOKENS_STORAGE_KEY = TOKENS_KEY;
 
 let onAuthLost = () => {};
@@ -27,10 +43,15 @@ function messageOf(body, status) {
 
 async function send(method, path, { body, form, token, signal } = {}) {
   const headers = {};
+  if (path.startsWith('/auth/')) {
+    headers['X-Raven-Session'] = 'cookie';
+    if (location.protocol === 'https:') headers['X-Raven-Https'] = '1';
+  }
   if (token) headers.Authorization = `Bearer ${token}`;
   let payload;
   if (form) payload = form;
   else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
+  if (!signal && (method === 'GET' || path.startsWith('/auth/')) && AbortSignal.timeout) signal = AbortSignal.timeout(30000);
   let res;
   try { res = await fetch('/api' + path, { method, headers, body: payload, signal }); }
   catch { throw new ApiError(0, 'Network error. Check your connection.'); }
@@ -38,11 +59,12 @@ async function send(method, path, { body, form, token, signal } = {}) {
 }
 
 let refreshing = null;
-async function refresh() {
+async function refresh(previous) {
   if (refreshing) return refreshing;
-  refreshing = (async () => {
+  const rotate = async () => {
     const t = getTokens();
-    if (!t?.refreshToken) throw new ApiError(401, 'Not signed in');
+    if (!t?.cookie && !t?.refreshToken) throw new ApiError(401, 'Not signed in');
+    if (t.accessToken && t.accessToken !== previous?.accessToken) return t;
     const res = await send('POST', '/auth/refresh', { body: { refreshToken: t.refreshToken } });
     if (!res.ok) {
       const now = getTokens(); // another tab may have rotated the token while we were waiting
@@ -51,24 +73,43 @@ async function refresh() {
       throw new ApiError(res.status, 'Could not refresh session');
     }
     const data = await res.json();
+    if (!getTokens() || getTokens()?.userId !== t.userId || (t.userId && data.user.id !== t.userId)) throw new ApiError(409, 'Session changed');
     setTokens(data);
     return data;
-  })().finally(() => { refreshing = null; });
+  };
+  refreshing = (navigator.locks ? navigator.locks.request('raven-refresh', rotate) : rotate()).finally(() => { refreshing = null; });
   return refreshing;
 }
 
 export async function request(method, path, opts = {}) {
   const { auth = true, raw = false } = opts;
-  let res = await send(method, path, { ...opts, token: auth ? getTokens()?.accessToken : undefined });
-  if (res.status === 401 && auth && getTokens()?.refreshToken) {
+  let previous = auth && getTokens();
+  if (previous && !previous.accessToken) {
     try {
-      const fresh = await refresh();
-      res = await send(method, path, { ...opts, token: fresh.accessToken });
-    } catch (e) {
+      await refresh(previous);
+      const next = getTokens();
+      if (!next || (previous.userId && previous.userId !== next.userId)) throw new ApiError(409, 'Session changed');
+      previous = next;
+    }
+    catch (e) {
       if (e.status === 401) { clearTokens(); onAuthLost(); }
       throw e;
     }
   }
+  const changed = () => auth && getTokens()?.userId !== previous?.userId;
+  let res = await send(method, path, { ...opts, token: previous?.accessToken });
+  if (changed()) throw new ApiError(409, 'Session changed');
+  if (res.status === 401 && auth && previous) {
+    try {
+      const fresh = await refresh(previous);
+      if (changed()) throw new ApiError(409, 'Session changed');
+      res = await send(method, path, { ...opts, token: fresh.accessToken });
+    } catch (e) {
+      if (!changed() && e.status === 401) { clearTokens(); onAuthLost(); }
+      throw e;
+    }
+  }
+  if (changed()) throw new ApiError(409, 'Session changed');
   if (res.status === 401 && auth) { clearTokens(); onAuthLost(); }
   if (res.status === 423) {
     const { examId } = await res.clone().json();
@@ -76,8 +117,13 @@ export async function request(method, path, opts = {}) {
   }
   if (raw) return res;
   if (res.status === 204) return null;
-  const data = await res.json().catch(() => null);
+  const data = await res.json().catch(() => {
+    if (res.ok) throw new ApiError(502, 'Invalid server response');
+    return null;
+  });
   if (!res.ok) throw new ApiError(res.status, messageOf(data, res.status));
+  if (changed()) throw new ApiError(409, 'Session changed');
+
   return data;
 }
 

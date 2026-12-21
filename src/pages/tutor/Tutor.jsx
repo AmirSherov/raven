@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api';
 import { go } from '../../router';
 import { useT } from '../../i18n';
-import { useStore } from '../../store';
+import { useStore, updateProfile } from '../../store';
 import { Icon } from '../../components/Icons';
 import { getQuestion } from '../../data/bank';
 import { questionToText } from '../../components/QuestionView';
@@ -157,9 +157,10 @@ export default function Tutor({ id, query }) {
   const [text, setText] = useState('');
   const [images, setImages] = useState([]);
   const [error, setError] = useState('');
-  const [mode, setMode] = useState(() => localStorage.getItem('raven-tutor-mode') || 'explain');
+  const defaultMode = useStore((s) => s.profile.tutorMode || 'explain');
+  const [mode, setMode] = useState(defaultMode);
   const [providers, setProviders] = useState(null);
-  const [provider, setProvider] = useState(() => localStorage.getItem('raven-tutor-provider') || '');
+  const provider = useStore((s) => s.profile.tutorProvider || '');
   const ru = t.lang === 'ru';
   const [toolsOpen, setToolsOpen] = useState(false);
   const [drawer, setDrawer] = useState(false);
@@ -190,8 +191,7 @@ export default function Tutor({ id, query }) {
   };
   useEffect(() => () => { abortRef.current?.abort(); creating.current?.abort(); }, []);
 
-  useEffect(() => { localStorage.setItem('raven-tutor-mode', mode); }, [mode]);
-  useEffect(() => { provider ? localStorage.setItem('raven-tutor-provider', provider) : localStorage.removeItem('raven-tutor-provider'); }, [provider]);
+
   useEffect(() => { api.get('/tutor/providers').then((d) => setProviders(d.providers || [])).catch(() => setProviders([])); }, []);
 
   const loadList = useCallback(() => api.get(`/tutor/chats?q=${encodeURIComponent(dq)}`).then(setChats).catch(() => setChats((c) => c || [])), [dq]);
@@ -352,7 +352,17 @@ export default function Tutor({ id, query }) {
     askAboutQuestion(qid, query.get('a'));
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const newChat = () => { cancel(); setDrawer(false); chatRef.current = null; setChat(null); setMessages([]); setError(''); setText(''); setImages([]); go('tutor'); requestAnimationFrame(() => inputRef.current?.focus()); };
+  useEffect(() => {
+    if (id || query?.has('q')) return;
+    const prompts = {
+      practice: t.lang === 'ru' ? 'По моим последним ошибкам подбери тренировку на 15 минут. Объясни, с какого навыка начать.' : 'Use my recent mistakes to build a 15-minute drill. Which skill should I start with and why?',
+      history: t.lang === 'ru' ? 'Сравни мои последние завершённые тесты. Где я теряю время и как это исправить?' : 'Compare my recent completed tests. Where am I losing time and how can I improve?',
+    };
+    const topic = query?.get('topic');
+    if (Object.hasOwn(prompts, topic)) { setText(prompts[topic]); inputRef.current?.focus(); }
+  }, [id, query]);
+
+  const newChat = () => { setMode(defaultMode); cancel(); setDrawer(false); chatRef.current = null; setChat(null); setMessages([]); setError(''); setText(''); setImages([]); go('tutor'); requestAnimationFrame(() => inputRef.current?.focus()); };
   const rename = async (cid, title) => { try { const c = await api.patch(`/tutor/chats/${cid}`, { title }); setChats((l) => l.map((x) => (x.id === cid ? { ...x, title: c.title } : x))); if (chatRef.current?.id === cid) { chatRef.current = { ...chatRef.current, title: c.title }; setChat(chatRef.current); } } catch (e) { setError(errorText(t, e)); } };
   const pin = async (c) => { try { const r = await api.patch(`/tutor/chats/${c.id}`, { pinned: !c.pinned }); touchList({ ...c, pinned: r.pinned }); } catch (e) { setError(errorText(t, e)); } };
   const remove = async (c) => {
@@ -382,7 +392,7 @@ export default function Tutor({ id, query }) {
           <button className="tu-history" onClick={() => setDrawer(true)} aria-label={t('Chats')}><Icon.history /><span>{t('Chats')}</span></button>
           <div className="tu-title"><b>{chat?.title || t('AI Tutor')}</b></div>
           {providers && providers.length > 1 && (
-            <select className="select tu-model-pick" value={provider} onChange={(e) => setProvider(e.target.value)} aria-label={t('AI model')}>
+            <select className="select tu-model-pick" value={provider} onChange={(e) => updateProfile({ tutorProvider: e.target.value || null })} aria-label={t('AI model')}>
               <option value="">{t('Auto (best available)')}</option>
               {providers.map((p) => <option key={p.id} value={p.id}>{PROVIDER_LABEL[p.id] || p.name}</option>)}
             </select>
@@ -439,7 +449,7 @@ export default function Tutor({ id, query }) {
               <button className="tu-icon" onClick={() => fileRef.current?.click()} disabled={images.length >= MAX_IMAGES} title={t('Attach images')} aria-label={t('Attach images')}><Icon.image width="20" height="20" /></button>
               <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { attach(e.target.files); e.target.value = ''; }} />
               <button className="tu-tool-toggle" disabled={busy || loadingChat} onClick={() => setToolsOpen(true)}><Icon.tutor />{ru ? 'Действия' : 'Tools'}</button>
-              <select className="tu-mode" value={mode} aria-label={t('Tutor mode')} onChange={e => setMode(e.target.value)}>
+              <select className="tu-mode" value={mode} aria-label={t('Tutor mode')} onChange={e => { setMode(e.target.value); updateProfile({ tutorMode: e.target.value }); }}>
                 {MODES.map(m => <option key={m.id} value={m.id} title={t(m.hint)}>{t(m.label)}</option>)}
               </select>
               {busy

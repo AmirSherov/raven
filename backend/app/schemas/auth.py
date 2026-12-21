@@ -6,6 +6,16 @@ from pydantic import EmailStr, Field, field_validator
 from .base import CamelModel
 
 
+from .plan import PlanSettings
+
+
+class OnboardingDraft(CamelModel):
+    step: int = Field(ge=0, le=3)
+    goal: int = Field(ge=400, le=1600)
+    exam: date | Literal[""]
+    plan: PlanSettings
+
+
 class ProfileOut(CamelModel):
     goal: int
     exam_date: date | None
@@ -13,6 +23,9 @@ class ProfileOut(CamelModel):
     lang: str
     theme: str | None
     daily_goal: int = 20
+    tutor_mode: str = "explain"
+    tutor_provider: str | None = None
+    onboarding_draft: OnboardingDraft | None = None
     onboarded: bool = True
 
 
@@ -47,12 +60,12 @@ class LoginIn(CamelModel):
 
 
 class RefreshIn(CamelModel):
-    refresh_token: str = Field(max_length=200)
+    refresh_token: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class TokenOut(CamelModel):
     access_token: str
-    refresh_token: str
+    refresh_token: str | None
     token_type: str = "bearer"
     expires_in: int
     user: UserOut
@@ -77,4 +90,7 @@ class ProfileUpdate(CamelModel):
     lang: Literal["en", "ru"] | None = None
     theme: Literal["light", "dark"] | None = None
     daily_goal: int | None = Field(default=None, ge=5, le=200)
+    tutor_mode: Literal["hint", "explain", "check", "similar"] | None = None
+    tutor_provider: str | None = Field(default=None, max_length=24, pattern=r"^[a-z0-9_-]+$")
+    onboarding_draft: OnboardingDraft | None = None
     onboarded: bool | None = None

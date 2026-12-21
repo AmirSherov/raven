@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
 
-export function parseHash() {
-  const h = window.location.hash.replace(/^#\/?/, '') || 'dashboard';
-  const [path, query = ''] = h.split('?');
-  const parts = path.split('/').filter(Boolean);
-  return { name: parts[0] || 'dashboard', param: parts[1], query: new URLSearchParams(query) };
-}
+import { parseRoute } from './routes.mjs';
+
+export const parseHash = () => parseRoute(window.location.hash);
 
 export function useRoute() {
   const [route, setRoute] = useState(parseHash);
   useEffect(() => {
-    const on = () => { setRoute(parseHash()); window.scrollTo(0, 0); };
+    const on = () => { setRoute(parseHash());
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      requestAnimationFrame(() => document.querySelector('main.main')?.focus({ preventScroll: true })); };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);

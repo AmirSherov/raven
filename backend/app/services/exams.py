@@ -16,6 +16,7 @@ from ..models import GroupMember
 from ..models.exam import Exam, ExamEvent, ExamItem, Participant
 from ..schemas.base import ms
 from ..security import decode_access_token
+from ..deps import authenticated_user
 from . import blueprint
 from .exam_bus import bus, notify
 from .grading import is_correct, score_session
@@ -376,7 +377,7 @@ def check_lock(token, path):
     with SessionLocal() as db:
         uid, _ = claims
         lock = active(db, uid)
-        if not lock:
+        if not lock or not authenticated_user(db, token):
             return
         e, p = lock
         if path == f"/api/exams/{e.id}" or path.startswith(f"/api/exams/{e.id}/"):

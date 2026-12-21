@@ -2,6 +2,7 @@ import secrets
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
@@ -21,7 +22,24 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 REUSE_GRACE = timedelta(seconds=30)  # two tabs refreshing at once must not look like token theft
 
 
-def issue_tokens(db: Session, user: User, request: Request, sid: str | None = None) -> dict:
+COOKIE = "raven_refresh"
+COOKIE_PATH = "/api/auth"
+
+
+def browser_session(request: Request) -> bool:
+    return request.headers.get("x-raven-session") == "cookie"
+
+
+def presented_token(request: Request, body: RefreshIn) -> str:
+    token = body.refresh_token
+    if browser_session(request):
+        token = token or request.cookies.get(COOKIE)
+    if not token:
+        raise HTTPException(401, "Session expired")
+    return token
+
+
+def issue_tokens(db: Session, user: User, request: Request, sid: str | None = None):
     sid = sid or secrets.token_hex(16)
     s = get_settings()
     raw, digest = new_refresh_token()
@@ -32,7 +50,16 @@ def issue_tokens(db: Session, user: User, request: Request, sid: str | None = No
     db.execute(delete(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.expires_at < utcnow()))
     db.commit()
     access, ttl = create_access_token(user.id, sid)
-    return TokenOut(access_token=access, refresh_token=raw, expires_in=ttl, user=user_out(user)).model_dump(by_alias=True, mode="json")
+    web = browser_session(request)
+    data = TokenOut(access_token=access, refresh_token=None if web else raw,
+                    expires_in=ttl, user=user_out(user)).model_dump(by_alias=True, mode="json")
+    if not web:
+        return data
+    response = JSONResponse(data, status_code=201 if request.url.path.endswith("/register") else 200)
+    response.set_cookie(COOKIE, raw, max_age=s.refresh_token_days * 86400, path=COOKIE_PATH,
+                        secure=request.url.scheme == "https" or request.headers.get("x-raven-https") == "1",
+                        httponly=True, samesite="strict")
+    return response
 
 
 @router.post("/register", status_code=201, response_model=TokenOut)
@@ -81,7 +108,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
 @router.post("/refresh", response_model=TokenOut)
 def refresh(body: RefreshIn, request: Request, db: Session = Depends(get_db)):
     invalid = HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expired. Please sign in again.")
-    row = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == hash_token(body.refresh_token)))
+    row = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == hash_token(presented_token(request, body))))
     if row is None:
         raise invalid
     now = utcnow()
@@ -106,8 +133,8 @@ def refresh(body: RefreshIn, request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/logout", status_code=204)
-def logout(body: RefreshIn, db: Session = Depends(get_db)):
-    row = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == hash_token(body.refresh_token)))
+def logout(body: RefreshIn, request: Request, db: Session = Depends(get_db)):
+    row = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == hash_token(presented_token(request, body))))
     if row:
         if row.session_key:
             db.execute(delete(RefreshToken).where(
@@ -115,14 +142,20 @@ def logout(body: RefreshIn, db: Session = Depends(get_db)):
         else:
             db.delete(row)
         db.commit()
-    return Response(status_code=204)
+    response = Response(status_code=204)
+    if browser_session(request):
+        response.delete_cookie(COOKIE, path=COOKIE_PATH)
+    return response
 
 
 @router.post("/logout-all", status_code=204)
-def logout_all(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def logout_all(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     db.execute(delete(RefreshToken).where(RefreshToken.user_id == user.id))
     db.commit()
-    return Response(status_code=204)
+    response = Response(status_code=204)
+    if browser_session(request):
+        response.delete_cookie(COOKIE, path=COOKIE_PATH)
+    return response
 
 
 @router.post("/change-password", response_model=TokenOut)

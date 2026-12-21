@@ -1,6 +1,8 @@
+import './settings.css';
+import { refreshPlan } from '../planState';
 import Install from '../components/Install';
 import { useRef, useState } from 'react';
-import { useStore, updateProfile, resetAll, resolveTheme, setTheme, uploadAvatar, removeAvatar, changePassword, deleteAccount, logout } from '../store';
+import { useStore, saveSettings, resetAll, logoutEverywhere, uploadAvatar, removeAvatar, changePassword, deleteAccount, logout } from '../store';
 import { useT } from '../i18n';
 import { Modal, confirmDialog } from '../components/Modal';
 import Avatar from '../components/Avatar';
@@ -38,26 +40,30 @@ function AvatarEditor() {
 function PasswordCard() {
   const t = useT();
   const [cur, setCur] = useState('');
+  const [repeat, setRepeat] = useState('');
   const [next, setNext] = useState('');
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
   const submit = async (e) => {
     e.preventDefault();
+    if (next !== repeat) { setMsg({ bad: true, text: t.lang === 'ru' ? 'Пароли не совпадают' : 'Passwords do not match' }); return; }
     if (next.length < 8) { setMsg({ bad: true, text: t('Password must be at least 8 characters.') }); return; }
     setBusy(true); setMsg(null);
-    try { await changePassword(cur, next); setCur(''); setNext(''); setMsg({ text: t('Password updated. Other devices were signed out.') }); }
+    try { await changePassword(cur, next); setCur(''); setNext(''); setRepeat(''); setMsg({ text: t('Password updated. Other devices were signed out.') }); }
     catch (err) { setMsg({ bad: true, text: t(err.message) }); }
     finally { setBusy(false); }
   };
   return (
-    <form className="card" style={{ maxWidth: 620, marginTop: 16, display: 'grid', gap: 14 }} onSubmit={submit}>
+    <form className="card" style={{ display: 'grid', gap: 14 }} onSubmit={submit}>
       <h3>{t('Password')}</h3>
       <div className="field"><label htmlFor="cur-pw">{t('Current password')}</label>
         <input id="cur-pw" className="input" type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} /></div>
       <div className="field"><label htmlFor="new-pw">{t('New password')}</label>
         <input id="new-pw" className="input" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></div>
+      <div className="field"><label htmlFor="repeat-pw">{t.lang === 'ru' ? 'Повторите пароль' : 'Confirm new password'}</label>
+        <input id="repeat-pw" className="input" type="password" required maxLength={128} autoComplete="new-password" value={repeat} onChange={e => setRepeat(e.target.value)} /></div>
       {msg && <div className={msg.bad ? 'form-error' : 'form-ok'} role="status">{msg.text}</div>}
-      <div><button className="btn btn-ghost btn-sm" disabled={busy || !cur || !next}>{t('Update password')}</button></div>
+      <div><button className="btn btn-ghost btn-sm" disabled={busy || !cur || !next || !repeat}>{t('Update password')}</button></div>
     </form>
   );
 }
@@ -87,71 +93,131 @@ function DeleteAccount() {
   );
 }
 
+
+
+function Options({ label, choices, value, change }) {
+  return <div className="field"><span>{label}</span>
+    <div className="seg" role="group" aria-label={label}>
+      {choices.map(([id, text]) => <button type="button" key={id} aria-pressed={value === id}
+        className={value === id ? 'on' : ''} onClick={() => change(id)}>{text}</button>)}
+    </div>
+  </div>;
+}
+
 export default function Settings() {
   const t = useT();
-  const p = useStore((s) => s.profile);
-  const user = useStore((s) => s.user);
-  return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <p className="eyebrow">{t('Settings')}</p>
-          <h1 className="title">{t('Your plan')}</h1>
-          <p className="subtitle">{t('Your goal, test date, and default test form. Progress is saved to your account.')}</p>
-        </div>
-      </div>
-      <div className="card" style={{ display: 'grid', gap: 20, maxWidth: 620 }}>
-        <AvatarEditor />
-        <div className="field"><label>{t('Name')}</label>
-          <input className="input" value={p.name} maxLength={60} onChange={(e) => updateProfile({ name: e.target.value })} /></div>
-        <div className="field"><label>{t('Email')}</label>
-          <input className="input" value={user.email} disabled /></div>
-        <div className="field"><label>{t('Goal score')}: {p.goal}</label>
-          <input type="range" min="800" max="1600" step="10" value={p.goal} onChange={(e) => updateProfile({ goal: Number(e.target.value) })} style={{ accentColor: 'var(--accent)', width: '100%' }} /></div>
-        <div className="field"><label>{t('Daily goal')}</label>
-          <div className="seg">
-            {[10, 20, 30, 50, 80].map((v) => (
-              <button key={v} className={(p.dailyGoal || 20) === v ? 'on' : ''} onClick={() => updateProfile({ dailyGoal: v })}>{v}</button>
-            ))}
-          </div>
-          <div className="muted">{t('Questions per day. Your ring on the dashboard fills as you practice.')}</div>
-        </div>
-        <div className="field"><label>{t("Test date")}</label>
-          <input className="input" type="date" value={p.examDate} onChange={(e) => e.target.value && updateProfile({ examDate: e.target.value })} /></div>
-        <div className="field"><label>{t('Language')}</label>
-          <div className="seg">
-            {[['en', 'English'], ['ru', 'Русский']].map(([v, l]) => (
-              <button key={v} className={(p.lang || 'en') === v ? 'on' : ''} onClick={() => updateProfile({ lang: v })}>{l}</button>
-            ))}
-          </div>
-        </div>
-        <div className="field"><label>{t('Appearance')}</label>
-          <div className="seg">
-            {[['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => (
-              <button key={v} className={resolveTheme(p) === v ? 'on' : ''} onClick={() => setTheme(v)}>{t(l)}</button>
-            ))}
-          </div>
-        </div>
-        <div className="field"><label>{t("Default test form")}</label>
-          <div className="seg">
-            {[['US', 'US'], ['Asia', 'Asian'], ['all', 'Both']].map(([v, l]) => (
-              <button key={v} className={p.region === v ? 'on' : ''} onClick={() => updateProfile({ region: v })}>{t(l)}</button>
-            ))}
-          </div>
-        </div>
-      </div>
-      <Install />
-      <PasswordCard />
-      <div className="card" style={{ maxWidth: 620, marginTop: 16 }}>
-        <h3>{t('Account')}</h3>
-        <div className="muted" style={{ marginBottom: 12 }}>{t('Signed in as {email}', { email: user.email })}</div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button className="btn btn-ghost btn-sm" onClick={logout}>{t('Sign out')}</button>
-          <button className="btn btn-ghost btn-sm" style={{ color: 'var(--bad)' }} onClick={async () => { if (await confirmDialog(t('Delete all progress? This cannot be undone.'), { title: t('Reset progress'), confirmLabel: t('Reset progress') })) resetAll(); }}>{t("Reset progress")}</button>
-          <DeleteAccount />
-        </div>
-        <div className="muted" style={{ marginTop: 12 }}>{t("Resetting deletes all tests, answers, mistakes, streaks, and tutor history.")}</div>
+  const ru = t.lang === 'ru';
+  const profile = useStore(s => s.profile);
+  const user = useStore(s => s.user);
+  const [changes, setChanges] = useState({});
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState('profile');
+  const p = { ...profile, ...changes };
+  const busy = status === 'busy';
+  const dirty = Object.keys(changes).length > 0;
+  const change = key => value => {
+    setStatus(''); setError('');
+    setChanges(old => {
+      const next = { ...old, [key]: value };
+      if ((profile[key] ?? null) === value) delete next[key];
+      return next;
+    });
+  };
+  const save = async e => {
+    e.preventDefault();
+    if (!p.name.trim()) { setTab('profile'); setError(ru ? 'Укажите имя' : 'Name is required'); return; }
+    setStatus('busy'); setError('');
+    try {
+      await saveSettings(changes);
+      if ('goal' in changes || 'examDate' in changes) refreshPlan(true);
+      setChanges({}); setStatus('saved');
+    }
+    catch (err) { setStatus(''); setError(t(err.message)); }
+  };
+  const everywhere = ru ? 'Выйти на всех устройствах' : 'Sign out everywhere';
+  const endSessions = async () => {
+    if (!await confirmDialog(ru ? 'Включая это устройство?' : 'Include this device?', { title: everywhere, confirmLabel: t('Sign out') })) return;
+    setStatus('busy');
+    try { await logoutEverywhere(); }
+    catch (err) { setStatus(''); setError(t(err.message)); }
+  };
+  const sections = [
+    ['profile', ru ? 'Профиль' : 'Profile', Icon.users],
+    ['study', t('Your plan'), Icon.target],
+    ['display', ru ? 'Интерфейс' : 'Preferences', Icon.settings],
+    ['security', ru ? 'Безопасность' : 'Security', Icon.admin],
+  ];
+  return <div className="page settings-page">
+    <header className="page-head"><div><p className="eyebrow">{t('Account')}</p><h1 className="title">{t('Settings')}</h1></div></header>
+    <div className="settings-grid">
+      <nav aria-label={t('Settings')} className="settings-nav">
+        {sections.map(([id, title, Glyph]) => <button key={id} aria-current={tab === id ? 'page' : undefined}
+          onClick={() => { setTab(id); setError(''); if (!busy) setStatus(''); }}><Glyph />{title}</button>)}
+      </nav>
+      <div className="settings-body">
+        {tab === 'security' ? <>
+          <PasswordCard />
+          <section className="card"><h3>{ru ? 'Активные сеансы' : 'Sessions'}</h3>
+            <p className="muted">{t('Signed in as {email}', { email: user.email })}</p>
+            <div className="settings-row">
+              <button className="btn btn-ghost btn-sm" disabled={busy} onClick={logout}>{t('Sign out')}</button>
+              <button className="btn btn-ghost btn-sm" disabled={busy} onClick={endSessions}>{everywhere}</button>
+            </div>
+          </section>
+          <section className="card"><h3>{ru ? 'Удаление данных' : 'Delete data'}</h3>
+            <p className="muted">{t('Resetting deletes all tests, answers, mistakes, streaks, and tutor history.')}</p>
+            <div className="settings-row">
+              <button className="btn btn-ghost btn-sm" style={{ color: 'var(--bad)' }} disabled={busy} onClick={async () => {
+                if (await confirmDialog(t('Delete all progress? This cannot be undone.'), { title: t('Reset progress'), confirmLabel: t('Reset progress') })) {
+                  setStatus('busy');
+                  try { await resetAll(); refreshPlan(true); }
+                  catch (err) { setError(t(err.message)); }
+                  finally { setStatus(''); }
+                }
+              }}>{t('Reset progress')}</button>
+              <DeleteAccount />
+            </div>
+          </section>
+        </> : <>
+          {tab === 'profile' && <section className="card"><AvatarEditor /></section>}
+          <form className="card" onSubmit={save}>
+            <fieldset disabled={busy}>
+              <h3>{sections.find(([id]) => id === tab)[1]}</h3>
+              {tab === 'profile' && <>
+                <div className="field"><label htmlFor="profile-name">{t('Name')}</label>
+                  <input id="profile-name" className="input" required value={p.name} maxLength={60} onChange={e => change('name')(e.target.value)} /></div>
+                <div className="field"><label htmlFor="profile-email">{t('Email')}</label>
+                  <input id="profile-email" className="input" value={user.email} readOnly /></div>
+              </>}
+              {tab === 'study' && <>
+                <div className="field"><label htmlFor="score">{t('Goal score')} <strong>{p.goal}</strong></label>
+                  <input id="score" type="range" min="400" max="1600" step="10" value={p.goal} onChange={e => change('goal')(+e.target.value)} /></div>
+                <Options label={t('Daily goal')} value={p.dailyGoal} change={change('dailyGoal')} choices={[10,20,30,50,80].map(n => [n,n])} />
+                <div className="muted">{t('Questions per day. Your ring on the dashboard fills as you practice.')}</div>
+                <div className="field"><label htmlFor="exam-date">{t('Test date')}</label>
+                  <input id="exam-date" className="input" type="date" required value={p.examDate} onChange={e => change('examDate')(e.target.value)} /></div>
+                <Options label={t('Default test form')} value={p.region} change={change('region')} choices={[['US','US'],['Asia',t('Asian')],['all',t('Both')]]} />
+              </>}
+              {tab === 'display' && <>
+                <Options label={t('Language')} value={p.lang} change={change('lang')} choices={[['en','English'],['ru','Русский']]} />
+                <Options label={t('Appearance')} value={p.theme ?? null} change={change('theme')} choices={[[null,ru ? 'Системная' : 'System'],['light',t('Light')],['dark',t('Dark')]]} />
+                <div className="field"><label htmlFor="tutor-mode">{ru ? 'Режим AI Tutor для новых чатов' : 'AI Tutor mode for new chats'}</label>
+                  <select id="tutor-mode" className="select" value={p.tutorMode} onChange={e => change('tutorMode')(e.target.value)}>
+                    {[['explain','Explain'],['hint','Hints only'],['check','Check my answer'],['similar','Similar practice']].map(([v,l]) => <option key={v} value={v}>{t(l)}</option>)}
+                  </select></div>
+              </>}
+              <div className="settings-row settings-save">
+                <span role="status" className="muted">{busy ? t('Saving…') : status === 'saved' ? (ru ? 'Изменения сохранены' : 'Changes saved') : dirty ? (ru ? 'Есть изменения' : 'Unsaved changes') : ''}</span>
+                {dirty && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setChanges({}); setError(''); }}>{t('Cancel')}</button>}
+                <button className="btn btn-primary btn-sm" disabled={!dirty}>{t('Save')}</button>
+              </div>
+            </fieldset>
+          </form>
+          {tab === 'display' && <Install />}
+        </>}
+        {error && <div className="form-error" role="alert">{error}</div>}
       </div>
     </div>
-  );
+  </div>;
 }

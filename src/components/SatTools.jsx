@@ -1,5 +1,6 @@
+import { useStore, updateSession } from '../store';
 // Bluebook-style test tools: Desmos graphing calculator, SAT reference sheet, passage highlighter.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { Icon } from './Icons';
 
@@ -125,10 +126,6 @@ export function ReferenceSheet({ open, onClose }) {
 }
 
 // ---------------------------------------------------------------- Highlighter
-const hlKey = (sid) => 'raven-hl-' + sid;
-export const loadHighlights = (sid) => { try { return JSON.parse(localStorage.getItem(hlKey(sid))) || {}; } catch { return {}; } };
-const saveHighlights = (sid, v) => { try { localStorage.setItem(hlKey(sid), JSON.stringify(v)); } catch { /* ignore */ } };
-
 function merge(ranges) {
   const out = [];
   for (const r of [...ranges].sort((a, b) => a[0] - b[0])) {
@@ -142,9 +139,9 @@ function merge(ranges) {
 export function HighlightPassage({ text, sessionId, qid, enabled }) {
   const t = useT();
   const ref = useRef(null);
-  const [all, setAll] = useState(() => loadHighlights(sessionId));
+  const all = useStore((s) => s.sessions.find((x) => x.id === sessionId)?.highlights) || {};
   const ranges = all[qid] || [];
-  const set = (r) => { const next = { ...all, [qid]: r }; setAll(next); saveHighlights(sessionId, next); };
+  const set = (r) => { const next = { ...all, [qid]: r }; updateSession(sessionId, { highlights: next }); };
 
   const offsetOf = (node, off) => {
     const walker = document.createTreeWalker(ref.current, NodeFilter.SHOW_TEXT);
@@ -166,7 +163,7 @@ export function HighlightPassage({ text, sessionId, qid, enabled }) {
     set(merge([...ranges, [a, b]]));
     sel.removeAllRanges();
   };
-  useLayoutEffect(() => { setAll(loadHighlights(sessionId)); }, [sessionId]);
+
 
   const parts = [];
   let pos = 0;

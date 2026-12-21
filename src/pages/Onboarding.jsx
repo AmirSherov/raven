@@ -9,11 +9,6 @@ import PlanForm, { PLAN_DEFAULTS, upcomingSatDates } from '../components/PlanFor
 import { startDiagnostic } from '../practice';
 import { savePlan } from '../planState';
 
-const KEY = 'raven-onboarding-v1';
-const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
-const save = (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* ignore */ } };
-export const clearOnboardingDraft = () => { try { localStorage.removeItem(KEY); } catch { /* ignore */ } };
-
 // Approximate SAT total-score percentiles (all test takers, recent College Board reports). Labelled as an estimate in the UI.
 const PCT = [[400, 0], [600, 1], [700, 3], [800, 10], [900, 23], [1000, 40], [1100, 58], [1200, 74], [1300, 87], [1400, 94], [1500, 98], [1600, 99]];
 export function percentileOf(total) {
@@ -84,7 +79,7 @@ export default function Onboarding() {
   const profile = useStore((s) => s.profile);
   const user = useStore((s) => s.user);
   const sessions = useStore((s) => s.sessions);
-  const draft = load();
+  const draft = profile.onboardingDraft || {};
   const diag = sessions.find((x) => x.id === draft.diagnosticId) || sessions.filter((x) => x.config.mode === 'diagnostic').sort((a, b) => b.startedAt - a.startedAt)[0];
   const diagDone = diag?.status === 'done' && diag.score;
   const [step, setStep] = useState(diagDone ? 3 : draft.step || 0);
@@ -93,7 +88,7 @@ export default function Onboarding() {
   const [plan, setPlan] = useState({ ...PLAN_DEFAULTS, ...(draft.plan || {}) });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  useEffect(() => { save({ ...load(), step, goal, exam, plan }); }, [step, goal, exam, plan]);
+  useEffect(() => { if (plan.days.length) updateProfile({ onboardingDraft: { step, goal, exam, plan } }); }, [step, goal, exam, plan]);
   useEffect(() => { if (diagDone && step < 3) setStep(3); }, [diagDone]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dates = upcomingSatDates(3);
@@ -112,13 +107,13 @@ export default function Onboarding() {
     try {
       await flushWrites();
       if (withPlan) await savePlan(plan);
-      updateProfile({ onboarded: true });
+      updateProfile({ onboarded: true, onboardingDraft: null });
       await flushWrites();
-      clearOnboardingDraft();
+
       go(withPlan ? 'plan' : 'dashboard');
     } catch (e) { setErr(e.message); setBusy(false); }
   };
-  const skip = async () => { updateProfile({ onboarded: true }); await flushWrites(); clearOnboardingDraft(); go('dashboard'); };
+  const skip = async () => { updateProfile({ onboarded: true, onboardingDraft: null }); await flushWrites(); go('dashboard'); };
 
   return (
     <div className="ob">

@@ -50,6 +50,8 @@ class TestSession(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     config: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(16), default="in_progress")  # in_progress | done
+    module_state: Mapped[dict | None] = mapped_column(JSON)
+    highlights: Mapped[dict | None] = mapped_column(JSON)
     stage: Mapped[str | None] = mapped_column(String(16))  # retry sessions: retry | checked | explained
     current: Mapped[int] = mapped_column(Integer, default=0)
     elapsed: Mapped[int] = mapped_column(Integer, default=0)

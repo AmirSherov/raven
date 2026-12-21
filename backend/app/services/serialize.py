@@ -1,6 +1,6 @@
 """Database rows → the JSON shapes the frontend store works with."""
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..models import ActivityDay, Attempt, Bookmark, Mistake, TestSession, User
 from ..schemas.auth import ProfileOut, UserOut
@@ -15,7 +15,9 @@ def user_out(user: User) -> dict:
         id=user.id, email=user.email, name=user.name, role=user.role,
         avatar_url=f"/media/avatars/{user.avatar}" if user.avatar else None,
         created_at=user.created_at,
-        profile=ProfileOut(goal=p.goal, exam_date=p.exam_date, region=p.region, lang=p.lang, theme=p.theme, daily_goal=p.daily_goal or 20, onboarded=p.onboarded_at is not None),
+        profile=ProfileOut(goal=p.goal, exam_date=p.exam_date, region=p.region, lang=p.lang, theme=p.theme,
+                           tutor_mode=p.tutor_mode or "explain", tutor_provider=p.tutor_provider,
+                           onboarding_draft=p.onboarding_draft, daily_goal=p.daily_goal or 20, onboarded=p.onboarded_at is not None),
     ).model_dump(by_alias=True, mode="json")
 
 
@@ -27,6 +29,7 @@ def session_out(s: TestSession) -> dict:
         "flagged": [i.question_id for i in items if i.flagged],
         "eliminated": {i.question_id: i.eliminated for i in items if i.eliminated},
         "times": {i.question_id: i.time_spent for i in items if i.time_spent},
+        "moduleState": s.module_state, "highlights": s.highlights or {},
         "current": s.current, "elapsed": s.elapsed, "status": s.status, "stage": s.stage, "score": s.score,
         "startedAt": ms(s.started_at), "updatedAt": ms(s.updated_at), "finishedAt": ms(s.finished_at),
     }
@@ -55,7 +58,7 @@ def full_state(db: Session, user: User) -> dict:
             attempts[qid]["examMeta"] = {k:slot[k] for k in ("section","skill","difficulty")}
     activity = [d.isoformat() for d in db.scalars(select(ActivityDay.day).where(ActivityDay.user_id == user.id).order_by(ActivityDay.day.desc()).limit(400))][::-1]
     sessions = db.scalars(
-        select(TestSession).where(TestSession.user_id == user.id).order_by(TestSession.updated_at.desc()).limit(SESSION_LIMIT)
+        select(TestSession).options(selectinload(TestSession.items)).where(TestSession.user_id == user.id).order_by(TestSession.updated_at.desc()).limit(SESSION_LIMIT)
     ).unique().all()
     bookmarks = {b.question_id: {"note": b.note, "at": ms(b.created_at)} for b in db.scalars(select(Bookmark).where(Bookmark.user_id == user.id))}
     return {

@@ -17,6 +17,7 @@ export default function InProgress() {
           <h1 className="title">{t('Unfinished tests')}</h1>
           <p className="subtitle">{t('Tests you saved and exited. Your answers, flags, and remaining time are kept.')}</p>
         </div>
+        {done.length > 0 && <button className="btn btn-ghost btn-sm" onClick={() => go('tutor?topic=history')}>{t.lang === 'ru' ? 'Разобрать с AI Tutor' : 'Review with AI Tutor'}</button>}
       </div>
 
       <div className="card">

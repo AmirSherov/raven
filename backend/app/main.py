@@ -66,6 +66,9 @@ def create_app() -> FastAPI:
             if locked:
                 return JSONResponse({"detail": "exam_in_progress", "examId": locked}, status_code=423,
                                     headers={"Cache-Control": "no-store"})
+        if (path.startswith("/api/auth/") and request.headers.get("x-raven-session") == "cookie"
+                and request.headers.get("sec-fetch-site") not in (None, "same-origin")):
+            return JSONResponse({"detail": "Same-origin request required"}, status_code=403)
         resp = await call_next(request)
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("X-Frame-Options", "DENY")

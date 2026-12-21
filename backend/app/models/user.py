@@ -1,6 +1,6 @@
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import Boolean, Date, ForeignKey, Index, Integer, String
+from sqlalchemy import JSON, Boolean, Date, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..database import Base, UTCDateTime, utcnow
@@ -43,6 +43,7 @@ class StudentProfile(Base):
     lang: Mapped[str] = mapped_column(String(4), default="en")
     theme: Mapped[str | None] = mapped_column(String(8))  # light | dark | None = follow device
     daily_goal: Mapped[int | None] = mapped_column(Integer)  # questions per day; None = default (20)
+    onboarding_draft: Mapped[dict | None] = mapped_column(JSON)
     tutor_mode: Mapped[str | None] = mapped_column(String(16))
     tutor_provider: Mapped[str | None] = mapped_column(String(24))
     onboarded_at: Mapped[datetime | None] = mapped_column(UTCDateTime)  # finished (or skipped) the first-run setup

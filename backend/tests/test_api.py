@@ -36,7 +36,7 @@ def test_profile_and_password(client):
     r = client.patch("/api/me", headers=h, json={"name": "  Pro   File ", "goal": 1450, "examDate": "2027-03-14", "lang": "ru", "theme": "dark", "region": "Asia"})
     assert r.status_code == 200, r.text
     p = r.json()
-    assert p["name"] == "Pro File" and p["profile"] == {"goal": 1450, "examDate": "2027-03-14", "region": "Asia", "lang": "ru", "theme": "dark", "dailyGoal": 20, "onboarded": False}
+    assert p["name"] == "Pro File" and p["profile"] == {"goal": 1450, "examDate": "2027-03-14", "region": "Asia", "lang": "ru", "theme": "dark", "dailyGoal": 20, "onboarded": False, "tutorMode": "explain", "tutorProvider": None, "onboardingDraft": None}
     assert client.patch("/api/me", headers=h, json={"goal": 5000}).status_code == 422
     assert client.patch("/api/me", headers=h, json={"theme": None}).json()["profile"]["theme"] is None
 
@@ -192,7 +192,10 @@ def test_admin(client, admin):
     assert client.post("/api/auth/login", json={"email": "victim@example.com", "password": "password123"}).status_code == 403
     client.patch(f"/api/admin/users/{uid}", headers=ah, json={"isActive": True})
     assert client.post(f"/api/admin/users/{uid}/reset-password", headers=ah, json={"newPassword": "brandnew123"}).status_code == 204
-    assert client.post("/api/auth/login", json={"email": "victim@example.com", "password": "brandnew123"}).status_code == 200
+    assert client.get("/api/me", headers=sh).status_code == 401
+    login = client.post("/api/auth/login", json={"email": "victim@example.com", "password": "brandnew123"})
+    assert login.status_code == 200
+    sh = auth(login.json())
 
     # the last admin cannot be demoted, disabled, or deleted
     me_id = admin["user"]["id"]
@@ -241,3 +244,56 @@ def test_public_stats_and_waitlist(client, admin):
     wid = data["items"][0]["id"]
     assert client.delete(f"/api/admin/waitlist/{wid}", headers=auth(admin)).status_code == 204
     assert client.get("/api/admin/waitlist", headers=auth(admin)).json()["total"] == 0
+
+
+def test_cookie_sessions(client):
+    web = {"X-Raven-Session": "cookie", "Sec-Fetch-Site": "same-origin"}
+    credentials = {"email": "browser@example.com", "password": "password123"}
+    other = register(client, credentials["email"])
+    r = client.post("/api/auth/login", headers=web, json=credentials)
+    assert r.json()["refreshToken"] is None
+    cookie = r.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie
+    assert client.post("/api/auth/refresh", json={}).status_code == 401
+    assert client.post("/api/auth/refresh", headers={**web, "Sec-Fetch-Site": "cross-site"}, json={}).status_code == 403
+    rotated = client.post("/api/auth/refresh", headers=web, json={})
+    assert rotated.status_code == 200 and rotated.json()["refreshToken"] is None
+    assert client.get("/api/me", headers=auth(r.json())).status_code == 200
+    assert client.post("/api/auth/logout", headers=web, json={}).status_code == 204
+    for token in [r.json(), rotated.json()]:
+        assert client.get("/api/me", headers=auth(token)).status_code == 401
+    assert client.get("/api/me", headers=auth(other)).status_code == 200
+    second = client.post("/api/auth/login", json=credentials).json()
+    assert client.post("/api/auth/logout-all", headers=auth(other)).status_code == 204
+    assert client.get("/api/me", headers=auth(second)).status_code == 401
+
+
+def test_study_state_round_trip(client):
+    h = auth(register(client, "sync@example.com"))
+    draft = {"step": 1, "goal": 1400, "exam": "", "plan": {"days": [2]}}
+    prefs = {"tutorMode": "hint", "tutorProvider": "gemini", "onboardingDraft": draft}
+    assert client.patch("/api/me", headers=h, json=prefs).status_code == 200
+    qid = "central-005"
+    session = client.post("/api/sessions", headers=h, json={"config": {}, "qids": [qid]}).json()
+    path = "/api/sessions/" + session["id"]
+    patch = {"moduleState": {"m": 0, "el": 19, "review": True}, "highlights": {qid: [[0, 9]]}}
+    assert client.patch(path, headers=h, json=patch).status_code == 200
+    assert client.patch(path, headers=h, json={"highlights": {qid: [[3, 1]]}}).status_code == 422
+    state = client.get("/api/me/state", headers=h).json()
+    for key, value in patch.items():
+        assert state["sessions"][0][key] == value
+    profile = state["user"]["profile"]
+    assert profile["tutorMode"] == "hint" and profile["onboardingDraft"]["plan"]["days"] == [2]
+    assert client.patch("/api/me", headers=h, json={"onboarded": True}).json()["profile"]["onboardingDraft"] is None
+
+
+def test_server_answer_ledger(client):
+    h = auth(register(client, "ledger@example.com"))
+    qid = "central-005"
+    response = client.post("/api/progress/answer?ledger=true", headers=h, json={"questionId": qid, "response": None})
+    assert response.status_code == 200
+    result = response.json()
+    state = client.get("/api/me/state", headers=h).json()
+    assert result["correct"] is False
+    assert result["attempt"] == state["attempts"][qid]
+    assert result["mistake"] == state["mistakes"][qid]

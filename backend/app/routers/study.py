@@ -1,13 +1,13 @@
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..database import get_db, utcnow
 from ..schemas.base import ms
 from ..deps import current_user
-from ..models import Bookmark, Question, SessionQuestion, TestSession, User
+from ..models import Attempt, Mistake, Bookmark, Question, SessionQuestion, TestSession, User
 from ..schemas.study import BookmarkIn, AnswerIn, AnswerOut, SessionCreate, SessionFinish, SessionPatch, SessionQuestionPatch
 from ..services.grading import is_correct, normalize_response, score_session
 from ..services.progress import mark_active, record_answer
@@ -26,14 +26,22 @@ def get_session_or_404(db: Session, user: User, sid: str) -> TestSession:
     return s
 
 
-@router.post("/progress/answer", response_model=AnswerOut)
-def answer(body: AnswerIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+@router.post("/progress/answer", response_model=AnswerOut, response_model_exclude_none=True)
+def answer(body: AnswerIn, ledger: bool = False, user: User = Depends(current_user), db: Session = Depends(get_db)):
     q = db.get(Question, body.question_id)
     if not q or not q.is_active:
         raise HTTPException(404, "Question not found")
     ok = record_answer(db, user.id, q, body.response)
+    result = {"correct": ok}
+    if ledger:
+        db.flush()
+        a = db.get(Attempt, (user.id, q.id))
+        result["attempt"] = {"count": a.count, "correctCount": a.correct_count, "last": ok, "lastAt": ms(a.last_at)}
+        if not ok:
+            mistake = db.get(Mistake, (user.id, q.id))
+            result["mistake"] = {"response": mistake.response, "at": ms(mistake.at)}
     db.commit()
-    return {"correct": ok}
+    return result
 
 
 @router.post("/sessions", status_code=201)
@@ -76,6 +84,16 @@ def read_session(sid: str, user: User = Depends(current_user), db: Session = Dep
 def patch_session(sid: str, body: SessionPatch, user: User = Depends(current_user), db: Session = Depends(get_db)):
     s = get_session_or_404(db, user, sid)
     sent = body.model_fields_set
+    if body.module_state and s.status == "in_progress":
+        if body.module_state.m >= len(s.items):
+            raise HTTPException(422, "Invalid module")
+        s.module_state = body.module_state.model_dump(exclude_none=True)
+    if body.highlights is not None:
+        ids = {i.question_id for i in s.items}
+        if (not ids.issuperset(body.highlights) or len(json.dumps(body.highlights)) > 64000
+                or any(not 0 <= a < b <= 100000 for ranges in body.highlights.values() for a, b in ranges)):
+            raise HTTPException(422, "Invalid highlights")
+        s.highlights = body.highlights
     if "current" in sent and body.current is not None:
         s.current = min(body.current, max(len(s.items) - 1, 0))
     if "elapsed" in sent and body.elapsed is not None and s.status == "in_progress":
@@ -115,11 +133,16 @@ def finish_session(sid: str, body: SessionFinish | None = None, user: User = Dep
     """Grades the session on the server, updates the student's ledger, and stores the score."""
     s = get_session_or_404(db, user, sid)
     body = body or SessionFinish()
+    # Claim the finish once, including concurrent submissions from different tabs.
+    changed = db.execute(update(TestSession).where(
+        TestSession.id == sid, TestSession.user_id == user.id,
+        TestSession.status == "in_progress",
+    ).values(status="done"))
+    if not changed.rowcount:
+        db.refresh(s)
+        return session_out(s)
     if body.stage:
         s.stage = body.stage
-    if s.status == "done":
-        db.commit()
-        return session_out(s)
     if body.elapsed is not None:
         s.elapsed = body.elapsed
     qs = {q.id: q for q in db.scalars(select(Question).where(Question.id.in_([i.question_id for i in s.items])))}

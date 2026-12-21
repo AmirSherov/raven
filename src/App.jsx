@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useState } from 'react';
 import { useRoute, go } from './router';
 import { useStore, resolveTheme, setTheme, applyTheme, updateProfile, logout, initAuth } from './store';
 import CommandPalette from './components/CommandPalette';
@@ -13,13 +13,13 @@ import TestRunner from './pages/TestRunner';
 import Results from './pages/Results';
 import SecondChance from './pages/SecondChance';
 import InProgress from './pages/InProgress';
-const QuestionBank = lazy(() => import('./pages/QuestionBank'));
+
 import Mistakes from './pages/Mistakes';
-const Analytics = lazy(() => import('./pages/Analytics'));
-const Settings = lazy(() => import('./pages/Settings'));
+
+
 import Auth from './pages/Auth';
 import Landing from './pages/Landing';
-const Admin = lazy(() => import('./pages/Admin'));
+
 import Saved from './pages/Saved';
 import Onboarding from './pages/Onboarding';
 import StudyPlan from './pages/StudyPlan';
@@ -31,8 +31,26 @@ import Avatar from './components/Avatar';
 import { clearOverview, refreshOverview, useOverview } from './pages/classes/classesState';
 
 import { ExamBanners, ExamGate } from './pages/exams/ExamGate';
-const Classes = lazy(() => import('./pages/Classes'));
-const Tutor = lazy(() => import('./pages/tutor/Tutor'));
+
+
+
+const loaders = {
+  bank: () => import('./pages/QuestionBank'),
+  analytics: () => import('./pages/Analytics'),
+  settings: () => import('./pages/Settings'),
+  admin: () => import('./pages/Admin'),
+  classes: () => import('./pages/Classes'),
+  tutor: () => import('./pages/tutor/Tutor'),
+};
+const QuestionBank = lazy(loaders.bank);
+const Analytics = lazy(loaders.analytics);
+const Settings = lazy(loaders.settings);
+const Admin = lazy(loaders.admin);
+const Classes = lazy(loaders.classes);
+const Tutor = lazy(loaders.tutor);
+function warmPage(id) {
+  if (loaders[id] && !navigator.connection?.saveData) loaders[id]().catch(() => {});
+}
 
 const NAV = [
   { id: 'dashboard', label: 'Dashboard', short: 'Home', icon: Icon.dashboard, section: 'Home' },
@@ -151,6 +169,21 @@ function SyncPill() {
 }
 
 // Chooses what to show: loading, sign-in, or the app. Theme and language apply everywhere (including sign-in).
+class PageBoundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidUpdate(prev) {
+    if (this.state.failed && prev.route !== this.props.route) this.setState({ failed: false });
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <div className="page" role="alert"><div className="card">
+      <h2>{this.props.ru ? 'Страница не загрузилась' : 'Could not load this page'}</h2>
+      <button className="btn btn-primary" onClick={() => location.reload()}>{this.props.ru ? 'Перезагрузить' : 'Reload'}</button>
+    </div></div>;
+  }
+}
+
 export default function App() {
   const phase = useStore((s) => s.phase);
   const profile = useStore((s) => s.profile);
@@ -181,14 +214,13 @@ export default function App() {
     );
   }
   if (phase === 'anon') {
-    if (route.name === 'login' || route.name === 'signup' || route.name === 'exam') return <Auth initialMode={route.name === 'signup' ? 'register' : 'login'} />;
+    if (!route.home && route.name !== 'demo') return <Auth initialMode={route.name === 'signup' ? 'register' : 'login'} />;
     return <Landing demo={route.name === 'demo'} />;
   }
-  return <ExamGate route={route}><Shell /></ExamGate>;
+  return <PageBoundary route={route} key={route.name === 'exam' ? 'exam' : 'app'} ru={t.lang === 'ru'}><ExamGate route={route}><Shell route={route} /></ExamGate></PageBoundary>;
 }
 
-function Shell() {
-  const route = useRoute();
+function Shell({ route }) {
   const profile = useStore((s) => s.profile);
   const user = useStore((s) => s.user);
   const theme = resolveTheme(profile);
@@ -230,8 +262,8 @@ function Shell() {
   if (user.role === 'student' && profile.onboarded === false && route.name !== 'test') return <Onboarding />;
   if (route.name === 'onboarding') return <Onboarding />;
   // Full-screen test views (Bluebook-like, no navigation chrome)
-  if (route.name === 'test') return <TestRunner id={route.param} />;
-  if (route.name === 'retry') return <SecondChance id={route.param} />;
+  if (route.name === 'test') return <TestRunner key={route.param} id={route.param} />;
+  if (route.name === 'retry') return <SecondChance key={route.param} id={route.param} />;
 
   const navItemsAll = NAV.filter((n) => !n.admin || user.role === 'admin');
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -251,7 +283,8 @@ function Shell() {
     mistakes: <Mistakes />, analytics: <Analytics />, tutor: <Tutor id={route.param} query={route.query} />, settings: <Settings />,
     classes: <Classes id={route.param} />,
     results: <Results id={route.param} />,
-    admin: user.role === 'admin' ? <Admin /> : <Dashboard />,
+    admin: user.role === 'admin' ? <Admin /> : null,
+    login: <Dashboard />, signup: <Dashboard />, demo: <Dashboard />,
   };
   const isActive = (id) => route.name === id || (route.name === 'results' && id === 'practice');
   const navItems = NAV.filter((n) => (!n.admin || user.role === 'admin') && !n.hidden);
@@ -262,7 +295,7 @@ function Shell() {
     sec[1].push(n);
   }
   const navBtn = (n) => (
-    <button key={n.id} className={`nav-btn ${isActive(n.id) ? 'active' : ''}`} onClick={() => go(n.id)} title={t(n.label)} aria-current={isActive(n.id) ? 'page' : undefined}>
+    <button key={n.id} className={`nav-btn ${isActive(n.id) ? 'active' : ''}`} onMouseEnter={() => warmPage(n.id)} onFocus={() => warmPage(n.id)} onClick={() => go(n.id)} title={t(n.label)} aria-current={isActive(n.id) ? 'page' : undefined}>
       <n.icon />
       <span className="nav-label">{t(n.label)}</span>
       {n.badge && badges[n.badge] > 0 && <span className="nav-badge">{badges[n.badge]}</span>}
@@ -316,9 +349,12 @@ function Shell() {
         <button className="icon-btn" onClick={() => go('settings')} aria-label={t('Settings')} style={{ padding: 0, overflow: 'hidden' }}><Avatar user={user} size={40} /></button>
       </header>
 
-      <main className="main">
+      <main className="main" tabIndex={-1}>
         {user.role === 'student' && ['dashboard', 'classes', 'plan', 'progress'].includes(route.name) && <ExamBanners route={route} />}
-        <Suspense fallback={<div className="page"><div className="spinner" /></div>}>{pages[route.name] || <Dashboard />}</Suspense>
+        <Suspense fallback={<div className="page"><div className="spinner" /></div>}>{pages[route.name] || <div className="page"><div className="empty">
+          <h1>{route.name === 'admin' ? (t.lang === 'ru' ? 'Нет доступа' : 'Access denied') : (t.lang === 'ru' ? 'Страница не найдена' : 'Page not found')}</h1>
+          <button className="btn btn-primary" onClick={() => go('dashboard')}>{t('Dashboard')}</button>
+        </div></div>}</Suspense>
       </main>
 
       <nav className="tabbar" aria-label={t('Main')}>
@@ -339,7 +375,7 @@ function Shell() {
       <Modal open={more} onClose={() => setMore(false)} variant="sheet" label={t('More')}>
         <div className="more-sheet">
           {moreItems.map((n) => (
-            <button key={n.id} className={`nav-btn ${isActive(n.id) ? 'active' : ''}`} onClick={() => go(n.id)}>
+            <button key={n.id} className={`nav-btn ${isActive(n.id) ? 'active' : ''}`} onMouseEnter={() => warmPage(n.id)} onFocus={() => warmPage(n.id)} onClick={() => go(n.id)}>
               <n.icon />
               <span>{t(n.label)}</span>
               {n.badge && badges[n.badge] > 0 && <span className="nav-badge">{badges[n.badge]}</span>}

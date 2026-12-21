@@ -46,6 +46,15 @@ def update_me(body: ProfileUpdate, user: User = Depends(current_user), db: Sessi
             setattr(p, field, getattr(body, field))
     if "exam_date" in sent:
         p.exam_date = body.exam_date
+    if "onboarding_draft" in sent:
+        draft = body.onboarding_draft
+        p.onboarding_draft = draft.model_dump(mode="json", by_alias=True) if draft else None
+    if body.onboarded:
+        p.onboarding_draft = None
+    if "tutor_mode" in sent:
+        p.tutor_mode = body.tutor_mode
+    if "tutor_provider" in sent:
+        p.tutor_provider = body.tutor_provider
     if "theme" in sent:
         p.theme = body.theme
     if "onboarded" in sent and body.onboarded is not None:

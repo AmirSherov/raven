@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { api, ApiError, clearTokens, getTokens, setAuthLostHandler, setTokens, TOKENS_STORAGE_KEY } from './api';
-import { getQuestion, isCorrect, setQuestions } from './data/bank';
+import { getQuestion, setQuestions } from './data/bank';
 import { refreshOverview } from './pages/classes/classesState';
 
 // ---------------------------------------------------------------------------
@@ -12,8 +12,6 @@ import { refreshOverview } from './pages/classes/classesState';
 const today = () => new Date().toISOString().slice(0, 10);
 const LANG_KEY = 'raven-lang';
 const THEME_KEY = 'raven-theme';
-const LEGACY_KEY = 'raven-sat-v1';
-
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* ignore */ } };
 
@@ -51,6 +49,7 @@ export const getState = () => state;
 
 // ---------- server write queue ----------
 const queue = [];
+let accountEpoch = 0, writeFailures = 0;
 let running = false;
 let idleWaiters = [];
 const keyed = new Map(); // key -> { timer, run } — coalesces rapid edits (typing, sliders)
@@ -59,14 +58,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const setSync = (patch) => set((s) => ({ ...s, sync: { ...s.sync, ...patch } }));
 
 async function runTask(task) {
+  const epoch = accountEpoch;
   for (let attempt = 0; ; attempt++) {
-    try { await task(); setSync({ error: null }); return; }
+    if (epoch !== accountEpoch) return;
+    try { await task(); if (epoch !== accountEpoch) return; setSync({ error: null }); return; }
     catch (e) {
+      if (epoch !== accountEpoch) return;
       if (e instanceof ApiError && e.status === 0 && attempt < 6) { setSync({ error: 'offline' }); await sleep(Math.min(1000 * 2 ** attempt, 15000)); continue; }
       if (e instanceof ApiError && e.status === 401) return; // signed out: nothing to save to
+      writeFailures++;
       console.warn('Save failed', e);
       setSync({ error: e instanceof ApiError && e.status === 0 ? 'offline' : 'failed' });
-      if (e instanceof ApiError && e.status >= 400 && e.status < 500) resync(); // our copy disagrees with the server: reload it
+      if (task !== fetchState && e instanceof ApiError && e.status >= 400 && e.status < 500) resync(); // our copy disagrees with the server: reload it
       return;
     }
   }
@@ -78,7 +81,7 @@ async function pump() {
   while (queue.length) {
     const task = queue.shift();
     await runTask(task);
-    setSync({ pending: queue.length });
+    setSync({ pending: queue.length + keyed.size });
   }
   running = false;
   idleWaiters.forEach((r) => r()); idleWaiters = [];
@@ -102,6 +105,8 @@ function flushKey(key) {
   const e = keyed.get(key);
   if (!e) return;
   clearTimeout(e.timer); keyed.delete(key);
+  keyedBodies.delete(key);
+  if (key === 'profile') profileDirty = {};
   enqueue(e.run);
 }
 
@@ -133,7 +138,7 @@ function applyServerState(data) {
 
 function profileFromUser(u, prev) {
   const p = u.profile;
-  return { name: u.name, goal: p.goal, examDate: p.examDate || prev.examDate || defaultExamDate(), region: p.region, lang: p.lang, theme: p.theme || undefined, dailyGoal: p.dailyGoal || 20, onboarded: p.onboarded !== false };
+  return { name: u.name, goal: p.goal, examDate: p.examDate || prev.examDate || defaultExamDate(), region: p.region, lang: p.lang, theme: p.theme || undefined, dailyGoal: p.dailyGoal || 20, tutorMode: p.tutorMode, tutorProvider: p.tutorProvider, onboardingDraft: p.onboardingDraft, onboarded: p.onboarded !== false };
 }
 
 async function loadBank() {
@@ -141,38 +146,28 @@ async function loadBank() {
   setQuestions(data.questions);
 }
 
-async function importLegacyProgress() {
-  const raw = lsGet(LEGACY_KEY);
-  if (!raw) return false;
-  lsSet(LEGACY_KEY, null);
-  try {
-    const old = JSON.parse(raw);
-    if (!Object.keys(old.attempts || {}).length && !(old.sessions || []).length) return false;
-    lsSet(LEGACY_KEY + '-imported', raw); // keep a copy of what was uploaded
-    await api.post('/me/import', { profile: old.profile || {}, attempts: old.attempts || {}, mistakes: old.mistakes || {}, sessions: old.sessions || [], activity: old.activity || [] });
-    return true;
-  } catch (e) { console.warn('Legacy import skipped', e); return false; }
-}
-
 async function bootstrap() {
+  const epoch = accountEpoch;
   const data = await api.get('/me/state');
+  if (epoch !== accountEpoch) return;
   if (data.activeExam) return applyServerState(data);
   await loadBank();
-  const empty = !Object.keys(data.attempts).length && !data.sessions.length;
-  if (empty && await importLegacyProgress()) { applyServerState(await api.get('/me/state')); return; }
-  applyServerState(data);
+  if (epoch === accountEpoch) applyServerState(data);
 }
 
 // Reload the server's view once all pending writes are done (never overwrite unsent local edits).
 export function resync() {
   if (state.phase !== 'ready') return;
-  enqueue(async () => {
-    const data = await api.get('/me/state');
-    if (!keyed.size && !queue.length) applyServerState(data);
-  });
+  enqueue(fetchState);
+}
+
+async function fetchState() {
+  const data = await api.get('/me/state');
+  if (!keyed.size && !queue.length) applyServerState(data);
 }
 
 function toAnon() {
+  accountEpoch++; keyedBodies.clear(); profileDirty = {};
   keyed.forEach((e) => clearTimeout(e.timer)); keyed.clear(); queue.length = 0;
   setQuestions([]);
   const lang = state.profile.lang;
@@ -180,16 +175,25 @@ function toAnon() {
   listeners.forEach((l) => l());
 }
 
+window.addEventListener('storage', (e) => {
+  if (e.key !== TOKENS_STORAGE_KEY) return;
+  if (e.newValue !== lsGet(TOKENS_STORAGE_KEY)) return;
+  const current = getTokens();
+  if (!e.newValue) { clearTokens(); return toAnon(); }
+  if (!current) return;
+  if (current.userId !== state.user?.id) {
+    toAnon();
+    initAuth();
+  }
+});
+
 export async function initAuth() {
   setAuthLostHandler(toAnon);
-  window.addEventListener('storage', (e) => { // sign-out (or sign-in) in another tab
-    if (e.key !== TOKENS_STORAGE_KEY) return;
-    if (!e.newValue && state.phase === 'ready') toAnon();
-    else if (e.newValue && state.phase === 'anon') initAuth();
-  });
-  if (!getTokens()?.refreshToken) { toAnon(); return; }
+  if (!getTokens()) { toAnon(); return; }
+  const epoch = accountEpoch;
   try { await bootstrap(); }
   catch (e) {
+    if (epoch !== accountEpoch) return;
     if (e instanceof ApiError && e.status === 0) { set({ phase: 'offline' }); return; }
     if (e instanceof ApiError && e.status === 401) { clearTokens(); toAnon(); return; }
     console.error(e); set({ phase: 'offline' });
@@ -199,17 +203,39 @@ export async function initAuth() {
 async function authenticate(path, body) {
   const data = await api.post(path, body, { auth: false });
   setTokens(data);
-  await bootstrap();
+  await initAuth();
 }
 export const login = (email, password) => authenticate('/auth/login', { email, password });
 export const register = (name, email, password) => authenticate('/auth/register', { name, email, password, lang: state.profile.lang });
 
 export async function logout() {
+  const epoch = accountEpoch;
+  await flushWrites();
+  if (accountEpoch !== epoch) return;
   const t = getTokens();
-  await flushWrites().catch(() => {});
-  if (t?.refreshToken) await api.post('/auth/logout', { refreshToken: t.refreshToken }, { auth: false }).catch(() => {});
+  if (t) await api.post('/auth/logout', { refreshToken: t.refreshToken }, { auth: false }).catch(() => {});
   clearTokens();
   toAnon();
+}
+
+export async function logoutEverywhere() {
+  const epoch = accountEpoch;
+  await flushWrites();
+  if (accountEpoch !== epoch) return;
+  await api.post('/auth/logout-all');
+  clearTokens();
+  toAnon();
+}
+
+export async function saveSettings(body) {
+  const epoch = accountEpoch;
+  await flushWrites();
+  if (accountEpoch !== epoch) return;
+  const user = await api.patch('/me', body);
+  const profile = profileFromUser(user, state.profile);
+  lsSet(LANG_KEY, profile.lang);
+  lsSet(THEME_KEY, profile.theme);
+  set({ profile, user: { ...state.user, name: user.name } });
 }
 
 export async function changePassword(currentPassword, newPassword) {
@@ -241,10 +267,11 @@ export function updateProfile(patch) {
   if ('theme' in patch) lsSet(THEME_KEY, patch.theme);
   if (state.phase !== 'ready') return;
   profileDirty = { ...profileDirty, ...patch };
+  const d = profileDirty;
   schedule('profile', async () => {
-    const d = profileDirty; profileDirty = {};
     const body = {};
     for (const k of ['goal', 'examDate', 'region', 'lang', 'dailyGoal']) if (k in d && d[k]) body[k] = d[k];
+    for (const k of ['tutorMode', 'tutorProvider', 'onboardingDraft']) if (k in d) body[k] = d[k];
     if ('theme' in d) body.theme = d.theme || null;
     if ('onboarded' in d) body.onboarded = !!d.onboarded;
     if ('name' in d && d.name.trim()) body.name = d.name.trim();
@@ -267,22 +294,17 @@ function markActive(s) {
   return s.activity.includes(t) ? s.activity : [...s.activity, t].slice(-400);
 }
 
-function applyLocalAnswer(s, qid, response, ok) {
-  const prev = s.attempts[qid] || { count: 0, correctCount: 0 };
-  const attempts = { ...s.attempts, [qid]: { count: prev.count + 1, correctCount: prev.correctCount + (ok ? 1 : 0), last: ok, lastAt: Date.now() } };
-  const mistakes = { ...s.mistakes };
-  if (ok) delete mistakes[qid]; else mistakes[qid] = { response: response ?? null, at: Date.now() };
-  return { ...s, attempts, mistakes, activity: markActive(s) };
-}
-
-// Record one answer (question bank "Check").
-export function recordAnswer(qid, response) {
-  const q = getQuestion(qid);
-  if (!q) return false;
-  const ok = isCorrect(q, response);
-  set((s) => applyLocalAnswer(s, qid, response, ok));
-  enqueue(() => api.post('/progress/answer', { questionId: qid, response: response ?? null }));
-  return ok;
+export async function recordAnswer(qid, response) {
+  const { correct, attempt, mistake } = await api.post('/progress/answer?ledger=true', { questionId: qid, response: response ?? null });
+  set((s) => {
+    const mistakes = { ...s.mistakes };
+    if (mistake) mistakes[qid] = mistake;
+    else delete mistakes[qid];
+    const day = new Date(attempt.lastAt).toISOString().slice(0, 10);
+    const activity = s.activity.includes(day) ? s.activity : [...s.activity, day].slice(-400);
+    return { ...s, attempts: { ...s.attempts, [qid]: attempt }, mistakes, activity };
+  });
+  return correct;
 }
 
 // ---------- sessions ----------
@@ -303,12 +325,12 @@ const mapSession = (id, fn) => set((s) => ({ ...s, sessions: s.sessions.map((x) 
 export function updateSession(id, patch) {
   mapSession(id, (x) => ({ ...x, ...patch, updatedAt: Date.now() }));
   const body = {};
-  for (const k of ['current', 'elapsed', 'stage']) if (k in patch && patch[k] != null) body[k] = patch[k];
+  for (const k of ['current', 'elapsed', 'stage', 'moduleState', 'highlights']) if (k in patch && patch[k] != null) body[k] = patch[k];
   if (!Object.keys(body).length) return;
   const key = 'sess:' + id;
   const merged = { ...(keyedBodies.get(key) || {}), ...body };
   keyedBodies.set(key, merged);
-  schedule(key, async () => { const b = keyedBodies.get(key); keyedBodies.delete(key); if (b) await api.patch('/sessions/' + id, b); }, 1500);
+  schedule(key, () => api.patch('/sessions/' + id, merged), 1500);
 }
 const keyedBodies = new Map();
 
@@ -316,7 +338,7 @@ function patchQuestion(id, qid, body) {
   const key = `q:${id}:${qid}`;
   const merged = { ...(keyedBodies.get(key) || {}), ...body };
   keyedBodies.set(key, merged);
-  schedule(key, async () => { const b = keyedBodies.get(key); keyedBodies.delete(key); if (b) await api.put(`/sessions/${id}/questions/${qid}`, b); }, 350);
+  schedule(key, () => api.put(`/sessions/${id}/questions/${qid}`, merged), 350);
 }
 
 // Merge into nested session maps against the latest state (never a stale render closure).
@@ -355,53 +377,27 @@ export function deleteSession(id) {
   enqueue(() => api.del('/sessions/' + id));
 }
 
-const WEIGHT = { easy: 1, medium: 1.3, hard: 1.6 };
-
-export function scoreSession(session) {
-  const per = { rw: { got: 0, tot: 0, n: 0, c: 0 }, math: { got: 0, tot: 0, n: 0, c: 0 } };
-  for (const qid of session.qids) {
-    const q = getQuestion(qid); if (!q) continue;
-    const w = WEIGHT[q.difficulty];
-    const ok = isCorrect(q, session.answers[qid]);
-    const p = per[q.section];
-    p.tot += w; p.n += 1;
-    if (ok) { p.got += w; p.c += 1; }
-  }
-  const scaled = (p) => (p.n ? Math.round((200 + 600 * (p.got / p.tot)) / 10) * 10 : null);
-  const rw = scaled(per.rw), math = scaled(per.math);
-  // Single-section tests project the other section at the same level.
-  const total = rw == null && math == null ? 400 : (rw ?? math) + (math ?? rw);
-  return { rw, math, total, correct: per.rw.c + per.math.c, count: per.rw.n + per.math.n };
-}
-
-/** Finish a test (or a mistake review, which only updates the ledger). The server grades it again and its copy wins. */
-export function finishSession(id, { stage } = {}) {
+// Wait for pending answers and display only the grade returned by the server.
+export async function finishSession(id, { stage } = {}) {
+  const epoch = accountEpoch;
+  const failures = writeFailures;
+  await flushWrites();
+  if (epoch !== accountEpoch || failures !== writeFailures || state.sync.error) throw new Error('Save failed');
   const session = state.sessions.find((x) => x.id === id);
   if (!session || session.status === 'done') return;
-  const retry = session.config.mode === 'retry';
-  set((s) => session.qids.reduce((acc, qid) => {
-    const q = getQuestion(qid);
-    return q ? applyLocalAnswer(acc, qid, session.answers[qid], isCorrect(q, session.answers[qid])) : acc;
-  }, s));
-  const patch = { status: 'done', finishedAt: Date.now(), ...(stage ? { stage } : {}), ...(retry ? {} : { score: scoreSession(session) }) };
-  mapSession(id, (x) => ({ ...x, ...patch, updatedAt: Date.now() }));
-  const key = 'sess:' + id;
-  const elapsed = keyedBodies.get(key)?.elapsed ?? session.elapsed;
-  keyedBodies.delete(key);
-  const entry = keyed.get(key); if (entry) { clearTimeout(entry.timer); keyed.delete(key); }
-  [...keyed.keys()].filter((k) => k.startsWith(`q:${id}:`)).forEach(flushKey);
-  enqueue(async () => {
-    const done = await api.post(`/sessions/${id}/finish`, { elapsed, ...(stage ? { stage } : {}) });
-    mapSession(id, () => done);
-    resync(); // pick up the server's view of attempts/mistakes
-    if (session.config.assignmentId) refreshOverview(true); // homework was auto-submitted
-  });
+  const done = await api.post(`/sessions/${id}/finish`, { elapsed: session.elapsed, stage });
+  mapSession(id, () => done);
+  resync();
+  if (session.config.assignmentId) refreshOverview(true);
 }
 
-
-export function resetAll() {
+export async function resetAll() {
+  const epoch = accountEpoch;
+  await flushWrites();
+  if (accountEpoch !== epoch) return;
+  await api.del('/me/progress');
   set((s) => ({ ...s, attempts: {}, mistakes: {}, sessions: [], activity: [] }));
-  enqueue(() => api.del('/me/progress'));
+  resync();
 }
 
 // ---------- bookmarks ----------

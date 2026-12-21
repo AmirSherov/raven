@@ -3,7 +3,7 @@ import tempfile
 
 _tmp = tempfile.mkdtemp(prefix="raven-test-")
 os.environ.update(
-    DATA_DIR=_tmp, ENV="test", ADMIN_EMAIL="admin@example.com", ADMIN_PASSWORD="AdminPass123", SECRET_KEY="test-secret",
+    DATA_DIR=_tmp, ENV="test", ADMIN_EMAIL="admin@example.com", ADMIN_PASSWORD="AdminPass123", SECRET_KEY="test-only-secret-for-raven-integration-suite",
     GEMINI_API_KEY="", GROQ_API_KEY="", OPENROUTER_API_KEY="", NVIDIA_API_KEY="",
 )
 

@@ -4,7 +4,7 @@ import Coach from '../components/Coach';
 import { useEffect, useMemo, useState } from 'react';
 import { useStore, recordAnswer, createSession } from '../store';
 import { useT } from '../i18n';
-import { allQuestions, filterQuestions, isCorrect, getQuestion } from '../data/bank';
+import { allQuestions, filterQuestions, getQuestion } from '../data/bank';
 import { DOMAINS, skillIndex } from '../data/taxonomy';
 import { go } from '../router';
 
@@ -20,19 +20,27 @@ function QuestionModal({ q, onClose, onNext }) {
   const [checked, setChecked] = useState(false);
   // "Next question" swaps the content inside the same dialog instead of re-opening it.
   useEffect(() => { setResp(null); setChecked(false); document.querySelector('.ui-modal-body')?.scrollTo(0, 0); }, [q.id]);
-  const ok = checked && isCorrect(q, resp);
-  const check = () => { recordAnswer(q.id, resp); setChecked(true); };
+  const [ok, setOk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const check = async () => {
+    setBusy(true); setError('');
+    try { setOk(await recordAnswer(q.id, resp)); setChecked(true); }
+    catch (e) { setError(t(e.message)); }
+    finally { setBusy(false); }
+  };
   const askTutor = () => {
     go(`tutor?q=${encodeURIComponent(q.id)}${resp != null && resp !== '' ? `&a=${encodeURIComponent(resp)}` : ''}`);
   };
   return (
     <Modal onClose={onClose} size="xl" label={`#${q.id}`} head={<QuestionMeta q={q} />} subtitle={`#${q.id}`}
       footer={!checked
-        ? <button className="btn btn-primary" disabled={resp == null || resp === ''} onClick={check}>{t("Check answer")}</button>
+        ? <button className="btn btn-primary" disabled={busy || resp == null || resp === ''} onClick={check}>{t("Check answer")}</button>
         : <button className="btn btn-primary" onClick={onNext}>{t("Next question")}</button>}>
+        {error && <div role="alert" className="form-error">{error}</div>}
         <Passage q={q} />
         <p className="q-prompt" style={{ marginTop: 14 }}>{q.prompt}</p>
-        <Choices q={q} value={resp} onChange={(v) => !checked && setResp(v)} reveal={checked} locked={checked} />
+        <Choices q={q} value={resp} onChange={(v) => !checked && setResp(v)} reveal={checked} locked={checked || busy} />
           {!checked && <Coach key={q.id} className="hint-action" kind="hint" label="Get a hint" questionId={q.id} fallback={t(strategies[q.skill])} />}
         {checked && (
           <>

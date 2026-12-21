@@ -12,6 +12,8 @@ class AnswerIn(CamelModel):
 
 class AnswerOut(CamelModel):
     correct: bool
+    attempt: dict | None = None
+    mistake: dict | None = None
 
 
 class SessionCreate(CamelModel):
@@ -20,7 +22,16 @@ class SessionCreate(CamelModel):
     qids: list[str] = Field(min_length=1, max_length=250)
 
 
+class ModuleState(CamelModel):
+    m: int = Field(ge=0, lt=250)
+    el: int = Field(ge=0, le=86400)
+    brk: int | None = Field(default=None, ge=0, le=600)
+    review: bool = False
+
+
 class SessionPatch(CamelModel):
+    module_state: ModuleState | None = None
+    highlights: dict[str, list[tuple[int, int]]] | None = Field(default=None, max_length=250)
     current: int | None = Field(default=None, ge=0, le=1000)
     elapsed: int | None = Field(default=None, ge=0, le=60 * 60 * 24)
     stage: Literal["retry", "checked", "explained"] | None = None

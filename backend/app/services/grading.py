@@ -25,7 +25,7 @@ def is_correct(q: Question, response) -> bool:
         return a == a and r == r and abs(a - r) < 1e-6
     try:
         return int(float(response)) == int(float(q.answer))
-    except ValueError:
+    except (ValueError, OverflowError):
         return False
 
 
@@ -40,7 +40,7 @@ def normalize_response(q: Question, response) -> str | None:
         return s[:7]
     try:
         i = int(float(s))
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
     return str(i) if 0 <= i < max(len(q.choices or []), 1) else None
 
