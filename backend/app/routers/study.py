@@ -14,6 +14,7 @@ from ..services.progress import mark_active, record_answer
 from ..services.serialize import SESSION_LIMIT, session_detail
 from ..services.questions import catalog
 from ..services.practice import pick, ledger
+from ..services import adaptive, exam_followup
 from ..services.sessions import new_session_id
 from ..services.plan import complete_from_session
 from ..services.homework import assigned_to, record_attempt, reveal_answers
@@ -51,8 +52,16 @@ def create_session(body: SessionCreate, user: User = Depends(current_user), db: 
     if len(json.dumps(body.config)) > 4000:
         raise HTTPException(422, "Config is too large")
     bank, forms = catalog(db)
-    qids = (pick(bank, forms, ledger(db, user.id), body.selection)
-            if body.selection else list(dict.fromkeys(body.qids)))
+    body.config.pop("examId", None)
+    if body.selection and body.selection.kind == "exam":
+        qids = exam_followup.practice(db, user.id, body.selection.exam_id, bank, ledger(db, user.id), body.selection.count)
+        if qids is None:
+            raise HTTPException(404, "Exam result not found")
+        body.config["examId"] = body.selection.exam_id
+    elif body.selection:
+        qids = pick(bank, forms, ledger(db, user.id), body.selection)
+    else:
+        qids = list(dict.fromkeys(body.qids))
     if "assignmentId" in body.config or body.config.get("mode") == "homework":
         aid = body.config.get("assignmentId")
         assignment = db.get(Assignment, aid) if type(aid) is int else None
@@ -72,6 +81,12 @@ def create_session(body: SessionCreate, user: User = Depends(current_user), db: 
     qids = [q for q in qids if q in bank]
     if not qids:
         raise HTTPException(422, "No valid questions")
+    for key in ("adaptive", "routes"):  # decided here, never by the client
+        body.config.pop(key, None)
+    if body.config.get("section") == "full" and adaptive.eligible(body.selection, [bank[q]["section"] for q in qids]):
+        # Module 2 is dealt later: remember the filters it must respect.
+        f = body.selection.filters
+        body.config.update(adaptive=True, source=f.source, region=f.region)
     if body.auto_minutes and body.config.get("mode") != "homework":
         body.config["minutes"] = max(1, (sum(16 if bank[q]["section"] == "math" else 12 for q in qids) + 5) // 10)
     sid = body.id or new_session_id()
@@ -126,6 +141,19 @@ def patch_session(sid: str, body: SessionPatch, user: User = Depends(current_use
     return {"ok": True}
 
 
+@router.post("/sessions/{sid}/modules/{index}/finish")
+def finish_module(sid: str, index: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Closes a first module of an adaptive test and opens the second one that matches the result."""
+    s = get_session_or_404(db, user, sid)
+    bank, forms = catalog(db)
+    try:
+        adaptive.route(db, s, index, bank, forms, ledger(db, user.id))
+    except adaptive.NotRoutable as e:
+        raise HTTPException(409, str(e))
+    db.commit()
+    return session_detail(db, s)
+
+
 @router.put("/sessions/{sid}/questions/{qid}")
 def patch_session_question(sid: str, qid: str, body: SessionQuestionPatch, user: User = Depends(current_user), db: Session = Depends(get_db)):
     s = get_session_or_404(db, user, sid)
@@ -136,6 +164,8 @@ def patch_session_question(sid: str, qid: str, body: SessionQuestionPatch, user:
         raise HTTPException(409, "This test is already finished")
     sent = body.model_fields_set
     if "answer" in sent:
+        if adaptive.locked(s, item):
+            raise HTTPException(409, "This module is already finished")
         q = db.get(Question, qid)
         item.answer = normalize_response(q, body.answer)
     if "flagged" in sent and body.flagged is not None:

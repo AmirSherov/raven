@@ -3,7 +3,8 @@ import json
 import uuid
 
 import sqlalchemy as sa
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from app.database import SessionLocal
 from app.models import AppMeta, Domain, Question
@@ -104,3 +105,52 @@ def test_bank_resync_updates_in_place(client, tmp_path, monkeypatch):
         # restore so other tests keep a full bank
         db.get(Question, first_id).is_active = True
         db.commit()
+
+
+def test_plan_follows_the_students_calendar(client):
+    """Kiritimati and Pago Pago are 25 hours apart, so their dates always differ, whatever the server's clock says."""
+    def today(zone):
+        return datetime.now(ZoneInfo(zone)).date().isoformat()
+
+    east, west = "Pacific/Kiritimati", "Pacific/Pago_Pago"
+    assert today(east) != today(west)
+    for zone in (east, west):
+        h = {**auth(_student(client)), "X-Timezone": zone}
+        plan = client.put("/api/plan", headers=h, json={"days": list(range(7)), "reminderTime": "00:00"}).json()
+        assert plan["generatedOn"] == plan["tasks"][0]["day"] == today(zone)
+        assert client.get("/api/plan", headers=h).json()["generatedOn"] == today(zone)
+        assert client.post("/api/plan/rebuild", headers=h).json()["tasks"][0]["day"] == today(zone)
+        sent = client.post("/api/plan/reminder", headers=h).json()
+        assert sent["send"] and sent["count"] == sum(t["day"] == today(zone) for t in plan["tasks"])
+
+    # A second device still in the previous day does not rebuild the plan or mark anything as missed.
+    h = auth(_student(client))
+    ids = [t["id"] for t in client.put("/api/plan", headers={**h, "X-Timezone": east}, json={"days": list(range(7))}).json()["tasks"]]
+    again = client.get("/api/plan", headers={**h, "X-Timezone": west}).json()
+    assert [t["id"] for t in again["tasks"]] == ids and again["generatedOn"] == today(east)
+
+
+def test_tutor_schedule_uses_the_students_date(client):
+    from app.services.tutor_tools import SHORTCUTS
+    label = next(labels[0] for labels, calls in SHORTCUTS.items() if calls[0].name == "schedule")
+    for zone in ("Pacific/Kiritimati", "Pacific/Pago_Pago"):
+        h = {**auth(_student(client)), "X-Timezone": zone}
+        client.put("/api/plan", headers=h, json={"days": list(range(7))}).raise_for_status()
+        cid = client.post("/api/tutor/chats", headers=h, json={}).json()["id"]
+        r = client.post(f"/api/tutor/chats/{cid}/messages", headers=h, json={"text": label})
+        done = json.loads(r.text.strip().split("data: ")[-1])
+        card = next(c for c in done["message"]["tools"] if c["name"] == "schedule")
+        assert card["tasks"][0]["day"] == datetime.now(ZoneInfo(zone)).date().isoformat()
+
+
+def test_tutor_counts_missed_tasks(client):
+    from app.models import StudyTask
+    from app.services.tutor_agent import Ctx, NoArgs, t_plan
+    uid = _student(client)["user"]["id"]
+    today = date(2026, 12, 24)
+    with SessionLocal(info={"today": today}) as db:
+        for ago, status in ((1, "missed"), (2, "missed"), (1, "todo"), (3, "done"), (4, "skipped"), (0, "todo"), (8, "missed")):
+            db.add(StudyTask(user_id=uid, day=today - timedelta(days=ago), kind="skill", status=status, title="x"))
+        db.flush()
+        out = t_plan(Ctx(db, uid, "chat", {}), NoArgs())
+    assert out["lastWeek"] == {"done": 1, "missed": 3} and len(out["upcoming"]) == 1

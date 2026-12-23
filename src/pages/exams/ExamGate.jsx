@@ -4,18 +4,24 @@ import { useStore } from '../../store';
 import { setQuestions } from '../../data/bank';
 import { useT } from '../../i18n';
 import { go } from '../../router';
+import { isNewResult } from './seen';
 
 const Room = lazy(() => import('./Room'));
 export const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('raven-exam') : null;
+// The exam this tab chose to continue: opening its page remounts the gate, which must not lock it again.
+let resumed = null;
 export function ExamGate({ route, children }) {
   const user = useStore((s) => s.user);
   const active = useStore((s) => s.activeExam);
-  const [blocked, block] = useState(active?.id);
+  const [seized, block] = useState(() => (active?.id === resumed ? null : active?.id));
+  // A tab that learns about the exam from a refresh has no learning data to show: lock it in the same render.
+  const blocked = seized || (route.name !== 'exam' && active?.id);
   const t = useT();
   useEffect(() => {
     function lock(id) {
       if (user.role !== 'student' || window.examOwner === id) return;
       setQuestions([]);
+      resumed = null;
       block(id);
     }
     const onLock = (e) => lock(e.detail);
@@ -50,6 +56,7 @@ export function ExamGate({ route, children }) {
           <button
             className="btn btn-outline"
             onClick={() => {
+              resumed = blocked;
               history.replaceState(null, '', '#/exam/' + blocked);
               window.dispatchEvent(new Event('hashchange'));
               block(null);
@@ -104,7 +111,7 @@ export function ExamBanners({ route }) {
   const history = route.name === 'progress';
   const rows = list.filter(
     (x) =>
-      (history ? x.status === 'finished' && x.statusMe === 'submitted' : x.status !== 'finished') &&
+      (history ? x.status === 'finished' && x.statusMe === 'submitted' : x.status !== 'finished' || isNewResult(x)) &&
       !(route.name === 'classes' && route.param && x.groupId !== Number(route.param)),
   );
   if (!rows.length && route.name !== 'classes') return null;
@@ -118,6 +125,8 @@ export function ExamBanners({ route }) {
           <span>
             {x.status === 'scheduled'
               ? new Date(x.scheduledAt).toLocaleString()
+              : !history && x.status === 'finished'
+                ? t('Results are ready')
               : history
                 ? x.score?.total || t('Awaiting publication')
                 : t(

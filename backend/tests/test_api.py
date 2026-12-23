@@ -159,7 +159,8 @@ def test_legacy_import(client):
     assert r.status_code == 200 and r.json() == {"attempts": 1, "sessions": 1}
     st = client.get("/api/me/state", headers=h).json()
     assert st["user"]["profile"]["goal"] == 1400 and st["activity"] == ["2025-01-01", "2025-01-02"]
-    assert st["sessions"][0]["score"]["total"] == 1100 and st["sessions"][0]["flagged"] == ["central-002"]
+    assert st["sessions"][0]["score"]["count"] == 2 and st["sessions"][0]["score"]["total"] != 1100  # rescored here
+    assert st["sessions"][0]["flagged"] == ["central-002"]
     assert client.post("/api/me/import", headers=h, json=body).status_code == 409
 
 

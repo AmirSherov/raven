@@ -176,6 +176,7 @@ def mine(db=DB, user=USER):
             dict(
                 **report.summary(e),
                 statusMe=p.status,
+                publishedAt=ms(e.results_published_at),
                 score=p.score if e.results_published_at and p.rank else None,
             )
         )

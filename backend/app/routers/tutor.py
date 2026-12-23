@@ -1,8 +1,9 @@
 """AI tutor chats: list / create / rename / delete conversations, and stream answers as Server-Sent Events."""
 import json
 import logging
+from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
@@ -13,6 +14,7 @@ from ..models import Question, Skill, TutorChat, TutorChatMessage, User
 from ..schemas.study import TutorChatCreate, TutorChatPatch, TutorRegenIn, TutorSendIn
 from ..security import tutor_limiter
 from ..services import tutor_agent as agent
+from ..services.learning import local_time
 from ..services import tutor_tools as tools
 from ..services import tutor as ai
 from ..services import tutor_store as store
@@ -134,7 +136,7 @@ def _limit(user: User) -> None:
     tutor_limiter.hit(f"u{user.id}")
 
 
-def _answer_stream(user_id: int, chat_id: int, mid: int, mode: str, lang: str, provider: str | None, head: list[dict]):
+def _answer_stream(user_id: int, chat_id: int, mid: int, mode: str, lang: str, provider: str | None, head: list[dict], today: date):
     """Stream the agent's steps, then publish only the validated answer and server-built cards."""
     refusal = ("Я помогаю только с SAT и подготовкой в Raven. Могу разобрать задание или подобрать тренировку."
                if lang == "ru" else "I can only help with SAT prep and Raven. Try asking about a question or a practice set.")
@@ -144,7 +146,7 @@ def _answer_stream(user_id: int, chat_id: int, mid: int, mode: str, lang: str, p
              "Do not link out or claim to have made changes. A plan draft always needs student confirmation.")
 
     def practice_session():
-        return SessionLocal(info={"practice_only": True})
+        return SessionLocal(info={"practice_only": True, "today": today})
 
     async def gen():
         for ev in head:
@@ -247,7 +249,7 @@ def _answer_stream(user_id: int, chat_id: int, mid: int, mode: str, lang: str, p
 
 
 @router.post("/chats/{cid}/messages")
-def send(cid: int, body: TutorSendIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def send(cid: int, body: TutorSendIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     c = _chat(db, user, cid)
     text = body.text.strip()
     if not text and not body.images:
@@ -266,11 +268,11 @@ def send(cid: int, body: TutorSendIn, user: User = Depends(current_user), db: Se
     c.mode, c.updated_at = body.mode, utcnow()
     db.commit()
     head.insert(0, {"type": "user", "message": store.message_out(m)})
-    return _answer_stream(user.id, cid, m.id, body.mode, body.lang, body.provider, head)
+    return _answer_stream(user.id, cid, m.id, body.mode, body.lang, body.provider, head, local_time(request.headers.get("x-timezone", "UTC")).date())
 
 
 @router.post("/chats/{cid}/regenerate")
-def regenerate(cid: int, body: TutorRegenIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def regenerate(cid: int, body: TutorRegenIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Replace the last answer with a new one."""
     _chat(db, user, cid)
     last = db.scalars(select(TutorChatMessage).where(TutorChatMessage.chat_id == cid).order_by(TutorChatMessage.id.desc()).limit(1)).first()
@@ -284,4 +286,4 @@ def regenerate(cid: int, body: TutorRegenIn, user: User = Depends(current_user),
         head.append({"type": "removed", "id": last.id})
         db.delete(last)
         db.commit()
-    return _answer_stream(user.id, cid, request_id, body.mode, body.lang, body.provider, head)
+    return _answer_stream(user.id, cid, request_id, body.mode, body.lang, body.provider, head, local_time(request.headers.get("x-timezone", "UTC")).date())

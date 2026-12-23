@@ -14,6 +14,13 @@ export function testSet(cfg) {
   };
 }
 
+export const PRESETS = [
+  { title: 'Full-length practice', desc: 'Reading & Writing 54 + Math 44 · 2 h 14 min', cfg: { section: 'full', rwCount: 54, mathCount: 44, minutes: 134 } },
+  { title: 'Half test', desc: 'One module each · 27 + 22 questions · 67 min', cfg: { section: 'full', rwCount: 27, mathCount: 22, minutes: 67 } },
+  { title: 'Reading & Writing module', desc: '27 questions · 32 min', cfg: { section: 'rw', count: 27, minutes: 32 } },
+  { title: 'Math module', desc: '22 questions · 35 min', cfg: { section: 'math', count: 22, minutes: 35 } },
+];
+
 let starting = false;
 export async function launch(title, source, { autoMinutes = false, minutes = null, ...config } = {}) {
   if (starting) return false;
@@ -31,6 +38,34 @@ export async function launch(title, source, { autoMinutes = false, minutes = nul
     }
     return false;
   } finally { starting = false; }
+}
+
+/** One of the numbered, non-overlapping full tests. */
+export function startForm(number, t, { timed = true, ...extra } = {}) {
+  const title = t('Practice test {n}', { n: number });
+  const cfg = { ...PRESETS[0].cfg, formNumber: number, timed, title, level: 'all', region: 'all', source: 'all', ...extra };
+  if (!timed) cfg.minutes = null;
+  return launch(title, { kind: 'form', number }, cfg);
+}
+
+/** The first numbered test this student has not opened yet, or null when all are used. */
+export function nextForm({ sessions, learning } = getState()) {
+  const used = new Set(sessions.map((s) => s.config.formNumber));
+  for (let n = 1; n <= learning.formCount; n++) if (!used.has(n)) return n;
+  return null;
+}
+
+/**
+ * Retry questions with the answers hidden. `prev` holds the wrong answer (null = left blank) of each open mistake;
+ * questions missing from it were already fixed and are back for spaced review.
+ */
+export function startSecondChance(qids, prev, title, extra = {}) {
+  return launch(title, qids, { mode: 'retry', prev, ...extra });
+}
+
+export function startReview(ids, title, extra) {
+  const { mistakes } = getState();
+  return startSecondChance(ids, Object.fromEntries(ids.filter((q) => mistakes[q]).map((q) => [q, mistakes[q].response ?? null])), title, extra);
 }
 
 export function startHomework(a, groupId) {

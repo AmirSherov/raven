@@ -16,7 +16,7 @@ export function Similar({ q, exclude }) {
 
 const duration = s => Math.floor(Math.round(s) / 60) + ':' + String(Math.round(s) % 60).padStart(2, '0');
 
-export function Pace({ data, single = false }) {
+export function Pace({ data, single = false, onPick }) {
   const t = useT();
   const rows = data.longest;
   if (!rows.length && single) return null;
@@ -35,7 +35,7 @@ export function Pace({ data, single = false }) {
       <h4>{t('Most time spent')}</h4>
       {rows.map(({ skill, seconds, target, index, sessionId, finishedAt }) =>
         <button className="pace-item" key={sessionId + '-' + index} onClick={() => {
-          if (single) document.getElementById('answer-' + index)?.scrollIntoView({ block: 'center' });
+          if (single) onPick(index);
           else go('results/' + sessionId);
         }}>
           <span>{!single && t.date(finishedAt, { month: 'short', day: 'numeric' }) + ' · '}#{index + 1} · {t(skillIndex[skill]?.name || skill)}</span>

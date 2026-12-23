@@ -15,7 +15,7 @@ from .config import get_settings
 from .database import Base, SessionLocal, engine, ensure_columns
 from .routers import admin, auth, classroom, content, me, plan, public, study, tutor
 from .routers import exams as exam_routes
-from .services import blueprint, exams
+from .services import blueprint, exams, rescore
 from .services.seed import backfill_onboarding, ensure_admin, seed_content
 from .services.tutor_store import migrate_legacy
 
@@ -33,6 +33,7 @@ async def lifespan(app: FastAPI):
     with SessionLocal() as db:
         seed_content(db)
         blueprint.reserve(db)
+        rescore.migrate(db)
         backfill_onboarding(db)
         ensure_admin(db)
         migrate_legacy(db)

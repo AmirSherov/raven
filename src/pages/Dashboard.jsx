@@ -9,25 +9,16 @@ import { subjects, subjectStats } from '../subjects';
 import { Calendar, SkillMap } from '../components/StudyOverview';
 import Coach from '../components/Coach';
 import ClassesDashboardCard from './classes/DashboardCard';
-import { filteredSet, launch, smartSet, startDiagnostic } from '../practice';
-import { startSecondChance } from './Results';
-import { usePlan, refreshPlan, startTask, todayIso, tasksOn } from '../planState';
+import { filteredSet, launch, startDiagnostic, startReview } from '../practice';
+import { usePlan, refreshPlan, nextAction, todayIso, tasksOn } from '../planState';
 import { TaskRow } from './StudyPlan';
 
-function Focus({ resume, next, answered, tasks }) {
+function Focus({ resume, action, tasks }) {
   const t = useT();
   const completed = tasks.filter(task => task.status === 'done').length;
-  const diagnostic = !answered && !next;
-  const title = resume?.config.title || (next ? t(next.title) : t(diagnostic ? 'SAT diagnostic' : 'Smart drill'));
-  const info = resume ? t('{a} of {b} answered', { a: Object.keys(resume.answers).length, b: resume.qids.length })
-    : next ? t('{n} questions · ~{m} min', { n: next.count, m: next.minutes })
-    : diagnostic ? t('20 questions · 30 min') : t('10 questions · Untimed');
-  const start = () => {
-    if (resume) return go((resume.config.mode === 'retry' ? 'retry/' : 'test/') + resume.id);
-    if (next) return startTask(next, t);
-    if (diagnostic) return startDiagnostic(title);
-    return launch(title, smartSet(), { mode: 'smart', timed: false });
-  };
+  const title = resume?.config.title || action.title;
+  const info = resume ? t('{a} of {b} answered', { a: Object.keys(resume.answers).length, b: resume.qids.length }) : action.info;
+  const start = resume ? () => go((resume.config.mode === 'retry' ? 'retry/' : 'test/') + resume.id) : action.start;
   return <section className="rv-focus">
     <div className="rv-kicker"><Icon.bolt />{t(resume ? 'Continue studying' : completed && completed === tasks.length ? 'Daily plan complete' : "Today's focus")}</div>
     {!!tasks.length && <div className="focus-progress">
@@ -68,7 +59,8 @@ export default function Dashboard() {
   useEffect(() => { refreshPlan(true); }, []);
   const today = todayIso();
   const tasks = tasksOn(data, today);
-  const next = tasks.find((x) => x.status === 'todo');
+  const action = nextAction(data, learning, t);
+  const next = action.task;
   const paused = sessions.filter((x) => x.status === 'in_progress' && x.config.mode !== 'retry');
   const resume = next
     ? sessions.find(x => x.status === 'in_progress' && x.config.planTaskId === next.id)
@@ -93,10 +85,7 @@ export default function Dashboard() {
     [Icon.bank, 'Questions solved', total, '', t('{n} this week', { n: learning.week })],
     [Icon.trophy, 'Level', xp.level, '', t('{a} XP to level {n}', { a: xp.need - xp.into, n: xp.level + 1 })],
   ];
-  const review = () => {
-    const ids = due.slice(0, 10);
-    startSecondChance(ids, Object.fromEntries(ids.map((q) => [q, mistakes[q]?.response ?? null])), t('Mistake review'));
-  };
+  const review = () => startReview(due.slice(0, 10), t('Mistake review'));
   return <div className="page rv-dashboard">
     <header className="rv-header">
       <div><p>{t.date(new Date(), { weekday: 'long', month: 'long', day: 'numeric' })}</p>
@@ -108,7 +97,7 @@ export default function Dashboard() {
     </header>
 
     <div className="rv-columns">
-      <Focus resume={resume} tasks={tasks} next={next} answered={total} />
+      <Focus resume={resume} tasks={tasks} action={action} />
       <section className="card score-goal">
         <div className="card-head"><h3>{t('Score readiness')}</h3><button className="section-link" onClick={() => go('analytics')}>{t('Analytics')} <Icon.arrow /></button></div>
         {(!est || est.partial) && <div className="goal-line">{t('Goal')} <b>{profile.goal}</b></div>}

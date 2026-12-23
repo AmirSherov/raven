@@ -2,6 +2,11 @@
 import { useSyncExternalStore } from 'react';
 import { api } from '../../api';
 
+// Homework prepared on another page (exam results), opened by the class page.
+let draft = null;
+export const setHomeworkDraft = (x) => { draft = x; };
+export const homeworkDraft = (gid) => (draft?.groupId === gid ? draft : null);
+
 let state = { data: null, at: 0 };
 const listeners = new Set();
 let inflight = null;

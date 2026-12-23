@@ -15,7 +15,7 @@ export const practiceLabel = (t, p) => {
   if (p.kind === 'full') return `${t('Full-length practice test')} · ${p.count} ${t.n(p.count, 'question')} · ${p.minutes} ${t.n(p.minutes, 'min')}`;
   if (p.kind === 'half') return `${t('Half practice test')} · ${p.count} ${t.n(p.count, 'question')} · ${p.minutes} ${t.n(p.minutes, 'min')}`;
   if (p.picked) return `${t('Hand-picked questions')} · ${p.count} ${t.n(p.count, 'question')}${p.minutes ? ` · ${p.minutes} ${t.n(p.minutes, 'min')}` : ''}`;
-  const what = p.skill ? t(skillIndex[p.skill]?.name || p.skill) : p.domain ? t(DOMAINS.find((d) => d.id === p.domain)?.name || p.domain) : p.section === 'rw' ? t('Reading & Writing') : p.section === 'math' ? t('Math') : t('Mixed');
+  const what = p.skills?.length ? p.skills.map((k) => t(skillIndex[k]?.name || k)).join(', ') : p.skill ? t(skillIndex[p.skill]?.name || p.skill) : p.domain ? t(DOMAINS.find((d) => d.id === p.domain)?.name || p.domain) : p.section === 'rw' ? t('Reading & Writing') : p.section === 'math' ? t('Math') : t('Mixed');
   return `${what} · ${p.count} ${t.n(p.count, 'question')}${p.minutes ? ` · ${p.minutes} ${t.n(p.minutes, 'min')}` : ''}`;
 };
 
@@ -26,20 +26,26 @@ function PracticePicker({ value, onChange }) {
   const set = (patch) => onChange({ ...v, ...patch });
   const domains = DOMAINS.filter((d) => v.section === 'all' || d.section === v.section);
   const skills = v.domain ? (DOMAINS.find((d) => d.id === v.domain)?.skills || []) : domains.flatMap((d) => d.skills);
+  const several = v.skills?.length > 0;
   return (
     <div style={{ display: 'grid', gap: 12, padding: 14, borderRadius: 14, background: 'var(--fill-4)' }}>
+      {several && <Field label={t('Topics in equal parts')}>
+        <div className="ex-topics">
+          {v.skills.map((k) => <button type="button" className="chip" key={k} aria-label={`${t('Remove')}: ${t(skillIndex[k]?.name || k)}`} onClick={() => set({ skills: v.skills.filter((x) => x !== k) })}>{t(skillIndex[k]?.name || k)} <Icon.close width="12" height="12" /></button>)}
+        </div>
+      </Field>}
       <div className="grid g2" style={{ gap: 12 }}>
-        <Field label={t('Section')}>
+        {!several && <Field label={t('Section')}>
           <select className="select" value={v.section} onChange={(e) => set({ section: e.target.value, domain: '', skill: '' })}>
             <option value="all">{t('Both sections')}</option><option value="rw">{t('Reading & Writing')}</option><option value="math">{t('Math')}</option>
           </select>
-        </Field>
+        </Field>}
         <Field label={t('Difficulty')}>
           <select className="select" value={v.difficulty} onChange={(e) => set({ difficulty: e.target.value })}>
             <option value="all">{t('Mixed')}</option><option value="easy">{t('Easy')}</option><option value="medium">{t('Medium')}</option><option value="hard">{t('Hard')}</option>
           </select>
         </Field>
-        <Field label={t('Domain')}>
+        {!several && <><Field label={t('Domain')}>
           <select className="select" value={v.domain} onChange={(e) => set({ domain: e.target.value, skill: '' })}>
             <option value="">{t('All domains')}</option>
             {domains.map((d) => <option key={d.id} value={d.id}>{t(d.name)}</option>)}
@@ -50,7 +56,7 @@ function PracticePicker({ value, onChange }) {
             <option value="">{t('All skills')}</option>
             {skills.map((k) => <option key={k.id} value={k.id}>{t(k.name)}</option>)}
           </select>
-        </Field>
+        </Field></>}
         <Field label={t('Number of questions')}>
           <input className="input" type="number" min="1" max="100" value={v.count} onChange={(e) => set({ count: Math.max(1, Math.min(100, Number(e.target.value) || 1)) })} />
         </Field>
@@ -70,7 +76,7 @@ function MinutesField({ value, onChange }) {
   );
 }
 
-const specOf = (p) => ({ section: p.section && p.section !== 'full' ? p.section : 'all', domain: p.domain || '', skill: p.skill || '', difficulty: p.difficulty || 'all', count: p.count || 10, minutes: p.minutes || null });
+const specOf = (p) => ({ section: p.section && p.section !== 'full' ? p.section : 'all', domain: p.domain || '', skill: p.skill || '', skills: p.skills || [], difficulty: p.difficulty || 'all', count: p.count || 10, minutes: p.minutes || null });
 const modeOf = (p) => (!p ? 'off' : p.kind === 'full' || p.kind === 'half' ? 'test' : p.picked ? 'pick' : 'topic');
 
 // ---------- create / edit homework ----------

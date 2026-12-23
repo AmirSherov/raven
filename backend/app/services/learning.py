@@ -7,9 +7,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..database import utcnow
 from ..schemas.base import ms
-from .grading import is_correct
+from .grading import is_correct, section_score
 
-WEIGHTS = {"easy": .8, "medium": 1, "hard": 1.25}
 PERCENTILES = [(400, 0), (600, 1), (700, 3), (800, 10), (900, 23), (1000, 40),
                (1100, 58), (1200, 74), (1300, 87), (1400, 94), (1500, 98), (1600, 99)]
 
@@ -29,10 +28,10 @@ def estimate(rows, tests):
     latest = [s for s in tests if len(s["qids"]) >= 20][-3:]
     parts = {}
     for section in ("rw", "math"):
-        weighted = [(WEIGHTS.get(q["difficulty"], 1), a["last"]) for q, a in rows if q["section"] == section]
+        answered = [(q["difficulty"], q.get("type") != "spr", a["last"]) for q, a in rows if q["section"] == section]
         bank = None
-        if len(weighted) >= 5:
-            bank = 200 + 600 * sum(w for w, ok in weighted if ok) / sum(w for w, _ in weighted)
+        if len(answered) >= 5:
+            bank = section_score([x[:2] for x in answered], sum(bool(x[2]) for x in answered))
         values = [s["score"][section] for s in latest if type(s["score"].get(section)) in (float, int)]
         if values:
             avg = sum(values) / len(values)
@@ -154,7 +153,25 @@ def local_time(zone):
     return utcnow().astimezone(tz)
 
 
-def overview(state, bank, zone="UTC"):
+def student_today(db):
+    """Calendar date of the student this database session serves (set from X-Timezone), else UTC."""
+    return db.info.get("today") or utcnow().date()
+
+
+def review_queue(mistakes, reviews, bank, now, tz):
+    """Questions to review today (oldest first) and the ones already fixed that will come back later."""
+    when = {qid: at for qid, at in reviews.items() if qid in bank}
+    for qid, m in mistakes.items():  # mistakes made before reviews were scheduled
+        when.setdefault(qid, m["at"] + 86400000)
+    today = now.astimezone(tz).date()
+    day = {qid: datetime.fromtimestamp(at / 1000, tz).date() for qid, at in when.items()}
+    due = sorted((qid for qid in when if day[qid] <= today), key=when.get)
+    later = [qid for qid in when if day[qid] > today]
+    return due, dict(reinforcing=sum(qid not in mistakes for qid in when),
+                     next=min((day[qid] for qid in later), default=None))
+
+
+def overview(state, bank, zone="UTC", reviews=None):
     local = local_time(zone)
     now, today, tz = local.astimezone(timezone.utc), local.date(), local.tzinfo
     attempts = state["attempts"]
@@ -201,8 +218,7 @@ def overview(state, bank, zone="UTC"):
             pace=pace([r for r in times if r["finishedAt"] >= since]),
             points=[dict(score=s["score"], at=s["finishedAt"]) for s in tests if (s["finishedAt"] or 0) >= since
                     and len(s["qids"]) >= 20 and all(s["score"].get(k) is not None for k in ("math", "rw"))])
-    due = sorted([qid for qid, m in state["mistakes"].items() if m["at"] <= ms(now - timedelta(days=1))],
-                 key=lambda qid: state["mistakes"][qid]["at"])
+    due, review = review_queue(state["mistakes"], reviews or {}, bank, now, tz)
     ranked = ranking(periods["0"]["skills"], catalog)
     focus = next((x for x in ranked if x["attempted"] >= 3 and x["pct"] < 80), None)
     profile = state["user"]["profile"]
@@ -211,7 +227,7 @@ def overview(state, bank, zone="UTC"):
     latest = max(state["mistakes"], key=lambda qid: state["mistakes"][qid]["at"], default=None)
     recommendation = dict(kind="diagnostic" if not attempts else "review" if due else "skill" if focus else "smart",
                           skill=focus["id"] if focus else None, count=min(5, max(1, profile["dailyGoal"] - n)) if n < profile["dailyGoal"] else 5)
-    return dict(latestMistake=latest, recommendation=recommendation, periods=periods, estimate=estimate(rows, tests), ranked=ranked, focus=focus, due=due,
+    return dict(latestMistake=latest, recommendation=recommendation, periods=periods, estimate=estimate(rows, tests), ranked=ranked, focus=focus, due=due, review=review,
                 streak=run, bestStreak=best, byDay=counts, today=n, total=len(attempts), accuracy=pct(hits, len(attempts)),
                 week=sum(counts[(today - timedelta(days=i)).isoformat()] for i in range(7)),
                 daysLeft=max(0, (date.fromisoformat(exam) - today).days) if exam else None,

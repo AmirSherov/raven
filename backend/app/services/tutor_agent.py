@@ -13,7 +13,7 @@ import re
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import timedelta
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -24,6 +24,7 @@ from ..database import utcnow
 from ..models import Attempt, Bookmark, Mistake, Question, StudyPlan, StudyTask, TestSession, User
 from . import tutor as ai
 from . import tutor_tools as legacy
+from .learning import student_today
 from .plan import settings_of
 from .tutor_store import _letter
 
@@ -155,7 +156,7 @@ def t_profile(ctx: Ctx, _: NoArgs) -> dict:
         week.append({"answered": c, "correct": h or 0})
     out = {
         "goalScore": p.goal, "dailyGoalQuestions": p.daily_goal or 20,
-        "daysToExam": (p.exam_date - date.today()).days if p.exam_date and p.exam_date >= date.today() else None,
+        "daysToExam": (p.exam_date - student_today(ctx.db)).days if p.exam_date and p.exam_date >= student_today(ctx.db) else None,
         "answered": n, "correct": hits or 0, "accuracy": round(100 * (hits or 0) / n) if n else None,
         "last7Days": week[0], "prior7Days": week[1],
         "openMistakes": ctx.db.scalar(select(func.count()).select_from(Mistake).where(Mistake.user_id == ctx.uid)),
@@ -261,13 +262,13 @@ def t_saved(ctx: Ctx, a: SavedArgs) -> dict:
 def t_plan(ctx: Ctx, _: NoArgs) -> dict:
     settings = settings_of(ctx.db.get(StudyPlan, ctx.uid))
     tasks = ctx.db.scalars(select(StudyTask).where(StudyTask.user_id == ctx.uid, StudyTask.status == "todo",
-                                                   StudyTask.day >= date.today())
+                                                   StudyTask.day >= student_today(ctx.db))
                            .order_by(StudyTask.day, StudyTask.position).limit(8)).all()
-    week_ago = date.today() - timedelta(days=7)
+    week_ago = student_today(ctx.db) - timedelta(days=7)
     done, missed = ctx.db.execute(select(
         func.sum(case((StudyTask.status == "done", 1), else_=0)),
-        func.sum(case((StudyTask.status == "todo", 1), else_=0)),
-    ).where(StudyTask.user_id == ctx.uid, StudyTask.day >= week_ago, StudyTask.day < date.today())).one()
+        func.sum(case((StudyTask.status.in_(("missed", "todo")), 1), else_=0)),  # "todo" until the plan is next opened
+    ).where(StudyTask.user_id == ctx.uid, StudyTask.day >= week_ago, StudyTask.day < student_today(ctx.db))).one()
     return {"settings": {k: settings.get(k) for k in ("focus", "minutesPerDay", "days")},
             "upcoming": [{"day": str(t.day), "title": t.title, "minutes": t.minutes, "skill": t.skill} for t in tasks],
             "lastWeek": {"done": done or 0, "missed": missed or 0}}

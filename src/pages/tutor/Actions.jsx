@@ -9,8 +9,7 @@ import PlanForm from '../../components/PlanForm';
 import BookmarkButton from '../../components/Bookmark';
 import { questionToText } from '../../components/QuestionView';
 import { savePlan, startTask, usePlan } from '../../planState';
-import { launch, testSet, startDiagnostic } from '../../practice';
-import { PRESETS } from '../Practice';
+import { launch, nextForm, PRESETS, startForm, testSet, startDiagnostic } from '../../practice';
 import { useStore, useQuestions } from '../../store';
 
 export function shortcuts(ru) {
@@ -107,6 +106,8 @@ function TestChoice({ preset }) {
   const title = test ? t(test.title) : t('Diagnostic test');
   function start() {
     if (!test) return startDiagnostic(title);
+    const form = preset === 'full' && nextForm();
+    if (form) return startForm(form, t);
     const cfg = { ...test.cfg, level: 'all', source: 'all', region: 'all', timed: true };
     return launch(title, testSet(cfg), cfg);
   }

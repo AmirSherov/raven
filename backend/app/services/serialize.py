@@ -2,7 +2,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from ..models import Assignment, ActivityDay, Attempt, Bookmark, Mistake, TestSession, User
+from ..models import Assignment, ActivityDay, Attempt, Bookmark, Mistake, Review, TestSession, User
 from ..schemas.auth import ProfileOut, UserOut
 from ..schemas.base import ms
 from .questions import catalog
@@ -91,6 +91,7 @@ def full_state(db: Session, user: User, zone="UTC") -> dict:
     }
     apply_reveal_policy(db, state["sessions"])
     bank, forms = catalog(db)
-    state["learning"] = overview(state, bank, zone)
+    reviews = {r.question_id: ms(r.due_at) for r in db.scalars(select(Review).where(Review.user_id == user.id))}
+    state["learning"] = overview(state, bank, zone, reviews)
     state["learning"]["formCount"] = len(forms)
     return state

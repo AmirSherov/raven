@@ -97,6 +97,32 @@ def browse(bank, attempts, f, page, size):
                 questions=eligible[start:start + size], nextId=eligible[start + size if start + size < len(eligible) else 0]["id"] if eligible else None)
 
 
+def blueprint(options, section, n, fresh):
+    """Module-sized blocks with the SAT mix of domains, topped up when a filtered pool runs short."""
+    quota = QUOTAS[0 if section == "rw" else 1]
+    size = sum(count for count, _ in quota)
+    pools = defaultdict(list)
+    for q in fresh(options, len(options)):
+        pools[q["skill"]].append(q)
+    out, used = [], set()
+    for module in range(ceil(n / size)):
+        want = min(size, n - len(out))
+        items = []
+        for count, names in quota:
+            skills = names.split()
+            for j in range(round(count * want / size)):
+                pool = pools[skills[(module * count + j) % len(skills)]]
+                if pool and len(items) < want:
+                    items.append(pool.pop(0))
+        used.update(q["id"] for q in items)
+        extra = fresh((q for q in options if q["id"] not in used), want - len(items))
+        for q in extra:
+            pools[q["skill"]].remove(q)
+            used.add(q["id"])
+        out.extend(sorted(items + extra, key=lambda q: LEVELS.index(q["difficulty"])))
+    return out
+
+
 def pick(bank, forms, attempts, spec):
     f = spec.filters.model_dump()
     count = spec.count
@@ -167,6 +193,8 @@ def pick(bank, forms, attempts, spec):
                 ids = {q["id"] for q in chosen}
                 chosen.extend(fresh((q for q in options if q["id"] not in ids), max(0, n - len(chosen))))
                 out.extend(sorted(chosen[:n], key=lambda q: -LEVELS.index(q["difficulty"])))
+            elif f["difficulty"] == "all":
+                out.extend(blueprint(options, section, n, fresh))
             else:
                 out.extend(fresh(options, n))
     else:

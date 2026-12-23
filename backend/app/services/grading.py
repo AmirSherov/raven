@@ -1,9 +1,8 @@
 """Server-side grading and scoring (the single source of truth; the client never decides correctness)."""
 from collections.abc import Iterable
+from math import exp
 
 from ..models import Question
-
-WEIGHT = {"easy": 1.0, "medium": 1.3, "hard": 1.6}
 
 
 def _parse_number(v) -> float:
@@ -45,21 +44,50 @@ def normalize_response(q: Question, response) -> str | None:
     return str(i) if 0 <= i < max(len(q.choices or []), 1) else None
 
 
-def score_session(questions: Iterable[tuple[Question, str | None]]) -> dict:
-    per = {"rw": {"got": 0.0, "tot": 0.0, "n": 0, "c": 0}, "math": {"got": 0.0, "tot": 0.0, "n": 0, "c": 0}}
-    for q, resp in questions:
-        p = per[q.section]
-        w = WEIGHT.get(q.difficulty, 1.0)
-        p["tot"] += w
-        p["n"] += 1
-        if is_correct(q, resp):
-            p["got"] += w
-            p["c"] += 1
+# One scale for every test, homework, live exam and the forecast: an item response model. The same number of correct
+# answers is worth more on harder questions, so tests of different difficulty land on one 200-800 scale.
+# An approximation: the College Board does not publish its own parameters.
+DIFFICULTY = {"easy": -1.1, "medium": 0.0, "hard": 1.1}
+SLOPE, MAX_ABILITY = 1.3, 3.5
 
-    def scaled(p):
-        return int(round((200 + 600 * (p["got"] / p["tot"])) / 10.0)) * 10 if p["n"] else None
+
+def section_score(items: list[tuple[str, bool]], correct: int) -> int:
+    """Scaled section score: the ability at which ``correct`` right answers are expected on these items.
+
+    ``items`` holds (difficulty, has_choices) of every question; choices leave room for guessing.
+    """
+    def expected(ability: float) -> float:
+        total = 0.0
+        for level, choices in items:
+            guess = 0.2 if choices else 0.0
+            total += guess + (1 - guess) / (1 + exp(-SLOPE * (ability - DIFFICULTY.get(level, 0.0))))
+        return total
+
+    lo, hi = -MAX_ABILITY, MAX_ABILITY
+    if correct >= expected(hi):
+        lo = hi
+    elif correct > expected(lo):
+        for _ in range(30):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if expected(mid) < correct else (lo, mid)
+    return int(round((500 + 300 * lo / MAX_ABILITY) / 10.0)) * 10
+
+
+def score_answers(rows: Iterable[tuple[str, str, str, bool]]) -> dict:
+    """Score graded answers given as (section, difficulty, question type, is it correct)."""
+    per = {"rw": [], "math": []}
+    for section, difficulty, kind, ok in rows:
+        per[section].append((difficulty, kind != "spr", bool(ok)))
+
+    def scaled(items):
+        return section_score([x[:2] for x in items], sum(x[2] for x in items)) if items else None
 
     rw, math = scaled(per["rw"]), scaled(per["math"])
     # Single-section tests project the other section at the same level.
     total = 400 if rw is None and math is None else (rw if rw is not None else math) + (math if math is not None else rw)
-    return {"rw": rw, "math": math, "total": total, "correct": per["rw"]["c"] + per["math"]["c"], "count": per["rw"]["n"] + per["math"]["n"]}
+    graded = per["rw"] + per["math"]
+    return {"rw": rw, "math": math, "total": total, "correct": sum(x[2] for x in graded), "count": len(graded)}
+
+
+def score_session(questions: Iterable[tuple[Question, str | None]]) -> dict:
+    return score_answers((q.section, q.difficulty, q.type, is_correct(q, resp)) for q, resp in questions)

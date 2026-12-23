@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../../api';
 import { useT } from '../../i18n';
 import { go } from '../../router';
@@ -8,9 +8,11 @@ import { Choices, Passage } from '../../components/QuestionView';
 import { useAsync, Err, Loading } from '../classes/shared';
 import { Status, SymbolBox } from './ExamUI';
 import { Log } from './Monitor';
+import { StudentFollowUp, TeacherFollowUp } from './FollowUp';
+import { markSeen } from './seen';
 import { timeText } from './useRoom';
 
-function Review({ result: r }) {
+function Review({ result: r, children }) {
   const t = useT();
   const [filter, choose] = useState('All questions');
   const options = ['All questions', 'Incorrect', 'Unanswered', 'Marked for review'];
@@ -48,8 +50,9 @@ function Review({ result: r }) {
           )}
         </section>
       )}
-      {r.board?.map((p) => (
-        <p key={p.rank}>
+      {children}
+      {r.board?.map((p, i) => (
+        <p key={i}>
           #{p.rank} {p.name} · {p.total}
         </p>
       ))}
@@ -120,6 +123,9 @@ export default function Results({ room }) {
   const { data: r, error, reload } = useAsync(() => api.get(path + (d.me ? '/my-result' : '/results')), [path]);
   const [review, show] = useState(null);
   const [tab, setTab] = useState('Leaderboard');
+  useEffect(() => {
+    if (r && d.me) markSeen(d.id);
+  }, [r]); // eslint-disable-line react-hooks/exhaustive-deps
   const graded = r?.rows?.filter((x) => x.rank) || [];
   async function csv() {
     const res = await api.get(path + '/export.csv', { raw: true });
@@ -162,13 +168,16 @@ export default function Results({ room }) {
       {!r ? (
         !error && <Loading />
       ) : d.me ? (
-        <Review result={r} />
+        <Review result={r}>
+          <StudentFollowUp exam={d} result={r} />
+        </Review>
       ) : (
         <>
           <div className="ex-publication">
             <Status value={d.published ? 'ready' : 'paused'}>{t(d.published ? 'Published' : 'Awaiting publication')}</Status>
             {t(d.published ? 'Students can now review their results.' : 'Only teachers can see scores until you publish.')}
           </div>
+          <TeacherFollowUp exam={d} focus={r.focus} />
           <div className="ex-tabs">
             {['Leaderboard', 'Skills', 'Blueprint positions', 'Activity log'].map((k) => (
               <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k}>
@@ -182,7 +191,7 @@ export default function Results({ room }) {
                 .filter((x) => x.rank)
                 .slice(0, 3)
                 .map((x) => (
-                  <div key={x.rank} className="card">
+                  <div key={x.userId} className="card">
                     <SymbolBox name="trophy" />
                     <h3>
                       #{x.rank} · {x.name}
@@ -278,7 +287,9 @@ export default function Results({ room }) {
                 <summary>{t('Activity log')}</summary>
                 <Log events={review.events} people={r.rows} />
               </details>
-              <Review result={review} />
+              <Review result={review}>
+                <TeacherFollowUp exam={d} focus={review.focus} student={review} />
+              </Review>
             </Modal>
           )}
         </>

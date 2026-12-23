@@ -8,7 +8,7 @@ from ..database import utcnow
 from ..models import User
 from ..models.exam import Exam, ExamEvent, Participant
 from ..schemas.base import ms
-from . import exams as svc
+from . import exam_followup, exams as svc
 from .grading import is_correct
 
 
@@ -95,6 +95,7 @@ def state(db, e, p):
 def review(db, e, p):
     return dict(
         **person(p, scores=True),
+        focus=exam_followup.focus(exam_followup.skill_stats(exam_followup.graded(db, p))) if p.score else [],
         items=[svc.render(i, True) for i in svc.items(db, p)],
         events=events(db, e, p.user_id),
     )
@@ -106,6 +107,7 @@ def result(db, e, p=None):
     if p:
         svc.require(e.results_published_at and p.status == "submitted", "Results unavailable", 403)
         out = review(db, e, p)
+        out["practice"] = exam_followup.last_practice(db, p.user_id, e.id)
         if e.rules["leaderboard"] == "off":
             out["rank"] = None
         else:
@@ -154,6 +156,7 @@ def result(db, e, p=None):
         distribution=distribution,
         positions=positions,
         skills=skills,
+        focus=exam_followup.focus(skills),
         events=events(db, e),
         previous=prev.title if prev else None,
     )

@@ -29,12 +29,13 @@ class PracticeFilters(CamelModel):
 
 
 class PracticeSelection(CamelModel):
-    kind: Literal["smart", "filtered", "test", "form", "diagnostic", "similar"]
+    kind: Literal["smart", "filtered", "test", "form", "diagnostic", "similar", "exam"]
     filters: PracticeFilters = Field(default_factory=PracticeFilters)
     count: int = Field(default=10, ge=1, le=250)
     rw_count: int = Field(default=0, ge=0, le=125)
     math_count: int = Field(default=0, ge=0, le=125)
     number: int = Field(default=1, ge=1, le=12)
+    exam_id: int | None = None  # kind "exam": topics missed in this published live exam
     question_id: str | None = Field(default=None, max_length=60)
     exclude: list[str] = Field(default_factory=list, max_length=250)
     descending: bool = False

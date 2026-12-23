@@ -30,6 +30,17 @@ class Mistake(Base):
     at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
+class Review(Base):
+    """Spaced repetition for missed questions: a fixed mistake comes back until it is recalled at growing intervals."""
+
+    __tablename__ = "reviews"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    question_id: Mapped[str] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), primary_key=True)
+    stage: Mapped[int] = mapped_column(Integer, default=0)  # index into progress.REVIEW_DAYS
+    due_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
 class ActivityDay(Base):
     """One row per day a student practiced (drives streaks and the heatmap)."""
 
@@ -77,6 +88,7 @@ class SessionQuestion(Base):
     time_spent: Mapped[int | None] = mapped_column(Integer)  # seconds the student spent on this question
 
     session: Mapped[TestSession] = relationship(back_populates="items")
+    question: Mapped["Question"] = relationship()  # noqa: F821
 
 
 class TutorMessage(Base):

@@ -1,11 +1,13 @@
 // Shared pieces for reviewing homework work: status / score chips, one question in full, and a whole attempt answer by answer.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../../i18n';
-import { useQuestions } from '../../store';
+import { useQuestions, useStore } from '../../store';
 import { getQuestion } from '../../data/bank';
 import { skillIndex } from '../../data/taxonomy';
 import { Passage, Choices, Explanation } from '../../components/QuestionView';
 import { Icon } from '../../components/Icons';
+import BookmarkButton from '../../components/Bookmark';
+import { Similar } from '../../components/PracticeInsights';
 import { go } from '../../router';
 import { fmtWhen } from './shared';
 
@@ -29,6 +31,9 @@ export function answerText(q, a) {
   return Number.isInteger(i) ? String.fromCharCode(65 + i) : String(a);
 }
 export const correctText = (q) => (q ? (q.type === 'spr' ? String(q.answer) : String.fromCharCode(65 + Number(q.answer))) : '—');
+
+/** Answered correctly after the attempt that contained the mistake. */
+export const isFixed = (entry, since) => !!entry?.last && entry.lastAt > since;
 
 const STATUS = {
   todo: ['Not done', ''], overdue: ['Overdue', 'hard'], done: ['Needs review', 'medium'], late: ['Late · needs review', 'medium'], reviewed: ['Reviewed', 'easy'],
@@ -73,13 +78,56 @@ export function QuestionDetail({ qid, answer, reveal = true, children, showAnswe
 }
 
 /**
+ * A student's own question. A mistake that is still open keeps its answer hidden until they ask for it,
+ * so it can still be solved again honestly.
+ */
+export function StudyQuestion({ q, answer, hidden, exclude }) {
+  const t = useT();
+  const [shown, setShown] = useState(!hidden);
+  const blank = answer == null || answer === '';
+  const actions = (
+    <div className="q-actions">
+      {!shown && <button className="btn btn-primary btn-sm" onClick={() => setShown(true)}>{t('Show answer and explanation')}</button>}
+      <Similar q={q} exclude={exclude} />
+      <BookmarkButton qid={q.id} />
+    </div>
+  );
+  if (shown) return <QuestionDetail qid={q.id} answer={answer}>{actions}</QuestionDetail>;
+  return (
+    <div className="q-detail">
+      <Passage q={q} />
+      <p className="q-prompt" style={{ marginTop: q.passage || q.table ? 14 : 0 }}>{q.prompt}</p>
+      <Choices q={q} value={null} onChange={() => {}} locked blocked={blank ? [] : [q.type === 'spr' ? answer : Number(answer)]} />
+      {actions}
+    </div>
+  );
+}
+
+/**
  * Every answer of one attempt. `reveal` = false hides correctness (homework whose answers the teacher shows later).
  * `classAvg` optionally maps qid -> class average seconds, to spot questions the student rushed or got stuck on.
+ * `own` is the student reviewing their practice: answers to open mistakes stay hidden, fixed ones are marked.
+ * `pick` = { index } opens that question (a new object each time).
  */
-export function AttemptView({ attempt, reveal = true, classAvg }) {
+export function AttemptView({ attempt, reveal = true, classAvg, own = false, pick }) {
   const t = useT();
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState(own && attempt.correct < attempt.count ? 'wrong' : 'all');
   const [open, setOpen] = useState(null);
+  const jump = useRef(null);
+  const ledger = useStore((s) => s.attempts);
+  const fixed = (r) => own && r.ok === false && isFixed(ledger[r.qid], attempt.finishedAt);
+  useEffect(() => {
+    if (!pick) return;
+    setFilter('all');
+    setOpen(pick.index);
+    jump.current = pick.index;
+  }, [pick]);
+  // Scroll only once the full list with that question open is on the page.
+  useEffect(() => {
+    if (jump.current == null || filter !== 'all' || open !== jump.current) return;
+    document.getElementById('answer-' + jump.current)?.scrollIntoView({ block: 'start' });
+    jump.current = null;
+  });
   const loaded = useQuestions((attempt.answers || []).map(x => x.q));
   const rows = useMemo(() => (attempt.answers || []).map((x, i) => {
     const q = getQuestion(x.q);
@@ -105,20 +153,21 @@ export function AttemptView({ attempt, reveal = true, classAvg }) {
     v.n += 1; if (r.ok) v.ok += 1;
   }
   const skills = Object.entries(bySkill).map(([id, v]) => ({ id, ...v, pct: pctOf(v.ok, v.n) })).sort((a, b) => a.pct - b.pct);
+  const strip = own ? skills.filter((s) => s.pct < 75).slice(0, 6) : skills; // students: only what to work on
 
   return (
     <div className="attempt-view">
-      <div className="mini-stats">
+      {!own && <div className="mini-stats">
         {reveal && <div><small>{t('Score')}</small><b>{attempt.correct}/{attempt.count}</b><span className={`${band(attempt.pct)}-text`}>{attempt.pct}%</span></div>}
         {reveal && <div><small>{t('Wrong')}</small><b>{wrong}</b></div>}
         <div><small>{t('Skipped')}</small><b>{omitted}</b></div>
         <div><small>{t('Time')}</small><b>{fmtSecs(attempt.elapsed)}</b>{avg != null && <span className="muted">{t('{s} per question', { s: fmtSecs(avg) })}</span>}</div>
         <div><small>{t('Finished')}</small><b style={{ fontSize: 14 }}>{fmtWhen(t, attempt.finishedAt)}</b>{attempt.late && <span className="chip hard">{t('Late')}</span>}</div>
-      </div>
+      </div>}
 
-      {reveal && skills.length > 1 && (
+      {reveal && skills.length > 1 && strip.length > 0 && (
         <div className="skill-strip">
-          {skills.map((s) => (
+          {strip.map((s) => (
             <span key={s.id} className={`chip ${band(s.pct)}`} title={t(skillIndex[s.id]?.name || s.id)}>{t(skillIndex[s.id]?.name || s.id)} · {s.ok}/{s.n}</span>
           ))}
         </div>
@@ -138,23 +187,25 @@ export function AttemptView({ attempt, reveal = true, classAvg }) {
           const isOpen = open === r.i;
           const slow = classAvg?.[r.qid] && r.t > classAvg[r.qid] * 1.8;
           return (
-            <div key={r.i} className={`ans-row ${isOpen ? 'open' : ''}`}>
+            <div key={r.i} id={'answer-' + r.i} className={`ans-row ${isOpen ? 'open' : ''}`}>
               <button className="ans-head" onClick={() => setOpen(isOpen ? null : r.i)} aria-expanded={isOpen}>
                 <span className={`q-num ${r.blank ? 'blank' : r.ok === true ? 'ok' : r.ok === false ? 'bad' : ''}`}>{r.i + 1}</span>
                 <span className="grow">
                   <span className="ttl">{r.q ? t(skillIndex[r.q.skill]?.name || r.q.skill) : `#${r.qid}`}</span>
-                  <span className="muted clamp1">{r.q?.prompt}</span>
+                  <span className="muted clamp1">{own && r.q?.passage ? r.q.passage.replace(/<\/?u>/g, '') : r.q?.prompt}</span>
                 </span>
                 {r.f && <span className="chip" title={t('Flagged')}><Icon.flag />{t('Flagged')}</span>}
                 {r.q && <span className={`chip ${r.q.difficulty} hide-sm`}>{t(r.q.difficulty[0].toUpperCase() + r.q.difficulty.slice(1))}</span>}
+                {fixed(r) && <span className="chip easy">{t('Fixed')}</span>}
                 <span className="ans-pair">
                   <span className={r.blank ? 'muted' : r.ok === false ? 'bad-text' : r.ok ? 'good-text' : ''}>{r.blank ? t('Skipped') : answerText(r.q, r.a)}</span>
-                  {reveal && r.ok === false && r.q && <span className="muted"> → {correctText(r.q)}</span>}
+                  {reveal && !own && r.ok === false && r.q && <span className="muted"> → {correctText(r.q)}</span>}
                 </span>
                 <span className={`tnum ans-time ${slow ? 'warn-text' : 'muted'}`} title={t('Time spent')}>{r.t ? fmtSecs(r.t) : ''}</span>
                 <Icon.chevron width="8" height="13" className="ans-chev" />
               </button>
-              {isOpen && <div className="ans-body"><QuestionDetail qid={r.qid} answer={r.a} reveal={reveal} /></div>}
+              {isOpen && <div className="ans-body">{own && r.q ? <StudyQuestion q={r.q} answer={r.a} hidden={r.ok === false && !fixed(r)} exclude={attempt.answers.map((x) => x.q)} />
+                : <QuestionDetail qid={r.qid} answer={r.a} reveal={reveal} />}</div>}
             </div>
           );
         })}

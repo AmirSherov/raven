@@ -1,7 +1,7 @@
 import { strategies } from '../subjects';
 import Coach from '../components/Coach';
 import { useEffect, useRef, useState } from 'react';
-import { useStore, updateSession, finishSession, setSessionAnswer, toggleSessionFlag, toggleEliminated, addQuestionTime } from '../store';
+import { useStore, updateSession, finishModule, finishSession, setSessionAnswer, toggleSessionFlag, toggleEliminated, addQuestionTime } from '../store';
 import { getQuestion } from '../data/bank';
 import { go } from '../router';
 import RunnerQuestion from '../components/RunnerQuestion';
@@ -36,6 +36,8 @@ function PracticeRunner({ id }) {
   const mods = session?.modules || null;
   const [submission, setSubmission] = useState('');
   const submitting = useRef(false);
+  const [opening, setOpening] = useState(''); // '' | pending | failed: the second module is being chosen
+  const openingRef = useRef(false);
   const modRef = useRef(session?.moduleState || { m: 0, el: 0 }); // { m: module index, el: seconds used in it, brk: break seconds left | undefined, review: bool }
   const [tool, setTool] = useState({ calc: false, ref: false, hl: false });
   const [warned, setWarned] = useState(false);
@@ -76,9 +78,21 @@ function PracticeRunner({ id }) {
     }
     tick((n) => n + 1);
   };
-  const nextModule = () => {
+  const nextModule = async () => {
     const m = modRef.current.m;
+    if (openingRef.current) return;
     if (m >= mods.length - 1) { finishNow(); return; }
+    if (session.config.adaptive && mods[m].moduleNo === 1) {
+      openingRef.current = true;
+      setOpening('pending');
+      flushClock();
+      qClock.current = { qid: null, since: 0 };
+      updateSession(id, { elapsed: elapsedRef.current, moduleState: modRef.current });
+      try { await finishModule(id, m); }
+      catch { openingRef.current = false; setOpening('failed'); return; }
+      openingRef.current = false;
+      setOpening('');
+    }
     const breakFirst = mods[m + 1].section !== mods[m].section && session.config.section === 'full';
     setMod({ m: m + 1, el: 0, review: false, brk: breakFirst ? BREAK_MIN * 60 : undefined });
     updateSession(id, { current: mods[m + 1].start, elapsed: elapsedRef.current });
@@ -86,7 +100,7 @@ function PracticeRunner({ id }) {
   };
 
   useEffect(() => {
-    if (submission || !session || session.status !== 'in_progress') return;
+    if (submission || opening || !session || session.status !== 'in_progress') return;
     const timer = setInterval(() => {
       elapsedRef.current += 1;
       if (elapsedRef.current % 10 === 0) updateSession(id, { elapsed: elapsedRef.current });
@@ -109,7 +123,7 @@ function PracticeRunner({ id }) {
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [id, session?.status, submission]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, session?.status, submission, opening]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const liveQid = (() => {
     if (!session || session.status !== 'in_progress') return null;
@@ -131,6 +145,11 @@ function PracticeRunner({ id }) {
   if (submission) return <div className="page"><div className="empty" role="status">
     {submission === 'pending' ? <div className="spinner" /> : <><h3>{t.lang === 'ru' ? 'Не удалось подтвердить отправку' : 'Submission could not be confirmed'}</h3>
       <button className="btn btn-primary" onClick={finishNow}>{t('Try again')}</button></>}
+  </div></div>;
+  if (opening) return <div className="page"><div className="empty" role="status">
+    {opening === 'pending' ? <><div className="spinner" /><p className="muted">{t('Preparing the next module…')}</p></> : <><h3>{t('Could not open the next module')}</h3>
+      <p>{t('Your answers are kept and the timer is paused. Check your connection and try again.')}</p>
+      <button className="btn btn-primary" onClick={nextModule}>{t('Try again')}</button></>}
   </div></div>;
   if (session.status === 'done') { go('results/' + id); return null; }
 

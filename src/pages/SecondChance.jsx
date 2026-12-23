@@ -1,5 +1,6 @@
 import { Similar } from '../components/PracticeInsights';
 import { useState } from 'react';
+import NextStep from '../components/NextStep';
 import { useStore, updateSession, finishSession, setSessionAnswer } from '../store';
 import { getQuestion } from '../data/bank';
 import { go } from '../router';
@@ -16,6 +17,7 @@ export default function SecondChance({ id }) {
   const session = useStore((s) => s.sessions.find((x) => x.id === id));
   const [submission, setSubmission] = useState('');
   const [idx, setIdx] = useState(0);
+  const [finished, setFinished] = useState(false);
   const t = useT();
   if (!session) return <div className="page"><div className="empty"><h3>{t('Review not found')}</h3><button className="btn btn-primary" onClick={() => go('mistakes')}>{t('Back to mistakes')}</button></div></div>;
 
@@ -23,6 +25,8 @@ export default function SecondChance({ id }) {
   const prev = session.config.prev || {};
   const qs = session.qids.map(getQuestion).filter(Boolean);
   const q = qs[idx];
+  const back = session.config.from ? 'results/' + session.config.from : 'mistakes';
+  if (!q) return <div className="page"><div className="empty"><h3>{t('Review not found')}</h3><button className="btn btn-primary" onClick={() => go(back)}>{t('Back')}</button></div></div>;
   const resp = session.answers[q.id];
   const answered = qs.filter((x) => session.answers[x.id] != null && session.answers[x.id] !== '').length;
   const fixedCount = session.fixedCount || 0;
@@ -39,6 +43,21 @@ export default function SecondChance({ id }) {
   if (submission) return <div className="page"><div className="empty" role="status">
     {submission === 'pending' ? <div className="spinner" /> : <button className="btn btn-primary" onClick={check}>{t('Try again')}</button>}
   </div></div>;
+  if (finished) {
+    const left = qs.length - fixedCount;
+    return (
+      <div className="page review-done">
+        <div className="page-head"><div>
+          <p className="eyebrow">{session.config.title}</p>
+          <h1 className="title">{t('Fixed {a} of {n}', { a: fixedCount, n: qs.length })}</h1>
+          <p className="subtitle">{t(left ? 'Questions you missed again return tomorrow. Fixed ones come back later to check that they stuck.' : 'These questions will come back later to check that they stuck.')}</p>
+        </div>
+          <button className="btn btn-ghost" onClick={() => go(back)}>{t(session.config.from ? 'Back to test results' : 'Back to mistakes')}</button>
+        </div>
+        <NextStep session={session} />
+      </div>
+    );
+  }
   const askTutor = () => {
     go(`tutor?q=${encodeURIComponent(q.id)}${resp != null && resp !== '' ? `&a=${encodeURIComponent(resp)}` : ''}`);
   };
@@ -65,7 +84,7 @@ export default function SecondChance({ id }) {
           ))}
         </div>
         <div className="runner-actions">
-          <button className="btn btn-ghost btn-sm" onClick={() => go('mistakes')}>{t('Exit')}</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => go(back)}>{t('Exit')}</button>
           {stage === 'retry' && <button className="btn btn-primary btn-sm" disabled={!answered} onClick={check}>{t('Check answers')}</button>}
           {stage === 'checked' && <button className="btn btn-primary btn-sm" onClick={() => { updateSession(id, { stage: 'explained' }); setIdx(0); }}>{t('Show explanations')}</button>}
         </div>
@@ -87,7 +106,7 @@ export default function SecondChance({ id }) {
           {!(q.passage && q.section === 'rw') && <Passage q={q} />}
           <p className="q-prompt">{q.prompt}</p>
           {stage === 'retry' && blocked.length > 0 && <p style={{ fontSize: 13, color: 'var(--bad)', margin: '0 0 12px' }}>{t('Your first answer was incorrect. Choose again.')}</p>}
-          {stage === 'retry' && blocked.length === 0 && <p style={{ fontSize: 13, color: 'var(--text-2)', margin: '0 0 12px' }}>{t('You left this one blank last time.')}</p>}
+          {stage === 'retry' && blocked.length === 0 && <p style={{ fontSize: 13, color: 'var(--text-2)', margin: '0 0 12px' }}>{t(q.id in prev ? 'You left this one blank last time.' : 'You fixed this one before. Check that it stuck.')}</p>}
           <Choices
             q={q} value={resp} blocked={stage === 'retry' ? blocked : []}
             onChange={(v) => setSessionAnswer(id, q.id, v)}
@@ -114,7 +133,7 @@ export default function SecondChance({ id }) {
               ? <button className="btn btn-primary" disabled={!answered} onClick={check}>{t('Check answers')}</button>
               : stage === 'checked'
                 ? <button className="btn btn-primary" onClick={() => { updateSession(id, { stage: 'explained' }); setIdx(0); }}>{t('Show explanations')}</button>
-                : <button className="btn btn-primary" onClick={() => go('mistakes')}>{t('Done')}</button>}
+                : <button className="btn btn-primary" onClick={() => setFinished(true)}>{t('Done')}</button>}
         </div>
       </div>
     </div>

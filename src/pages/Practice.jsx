@@ -6,7 +6,8 @@ import photo2 from '../assets/student-2.jpg';
 import { useT } from '../i18n';
 import { DOMAINS } from '../data/taxonomy';
 import { Icon } from '../components/Icons';
-import { filteredSet, launch, smartSet, testSet, startDiagnostic } from '../practice';
+import { filteredSet, launch, nextForm, PRESETS, smartSet, startForm, testSet, startDiagnostic } from '../practice';
+import { isFullScore } from './InProgress';
 import { skillIndex } from '../data/taxonomy';
 
 
@@ -20,20 +21,14 @@ function Seg({ value, onChange, options }) {
   );
 }
 
-export const PRESETS = [
-  { title: 'Full-length practice', desc: 'Reading & Writing 54 + Math 44 · 2 h 14 min', cfg: { section: 'full', rwCount: 54, mathCount: 44, minutes: 134 } },
-  { title: 'Half test', desc: 'One module each · 27 + 22 questions · 67 min', cfg: { section: 'full', rwCount: 27, mathCount: 22, minutes: 67 } },
-  { title: 'Reading & Writing module', desc: '27 questions · 32 min', cfg: { section: 'rw', count: 27, minutes: 32 } },
-  { title: 'Math module', desc: '22 questions · 35 min', cfg: { section: 'math', count: 22, minutes: 35 } },
-];
-
 export default function Practice() {
   const t = useT();
   const profile = useStore((s) => s.profile);
   const sessions = useStore((s) => s.sessions);
   const learning = useStore(s => s.learning);
-  const forms = Array.from({ length: learning.formCount }, (_, i) => ({ kind: 'form', number: i + 1 }));
-  const [level, setLevel] = useState('hard-easy');
+  const forms = Array.from({ length: learning.formCount }, (_, i) => i + 1);
+  const upNext = nextForm({ sessions, learning });
+  const [level, setLevel] = useState('all');
   const [source, setSource] = useState('all');
   const [region, setRegion] = useState(profile.region || 'US');
   const [timed, setTimed] = useState(true);
@@ -68,7 +63,35 @@ export default function Practice() {
         <img src={photo2} alt={t('Student at a desk')} />
       </section>
 
-      <div className="card" style={{ display: 'grid', gap: 18 }}>
+      {forms.length > 0 && (
+        <section className="card">
+          <div className="card-head">
+            <h2>{t('Numbered practice tests')}</h2>
+            <Seg value={timed ? 'on' : 'off'} onChange={(v) => setTimed(v === 'on')} options={[['on', 'Timed'], ['off', 'Untimed']]} />
+          </div>
+          <p className="muted">{t('54 Reading & Writing + 44 Math · 2 h 14 min. Each test has different questions.')} {t('Module 2 adapts to your result in module 1, as in Bluebook.')}</p>
+          <div className="form-grid">
+            {forms.map((number) => {
+              const tries = sessions.filter((s) => s.config.formNumber === number);
+              const resume = tries.find((s) => s.status === 'in_progress');
+              const last = tries.filter((s) => s.status === 'done' && isFullScore(s)).sort((a, b) => b.finishedAt - a.finishedAt)[0];
+              return (
+                <div key={number} className={`form-tile ${number === upNext ? 'next' : ''}`}>
+                  <span className="muted">{t('Practice test {n}', { n: number })}</span>
+                  <b className="tnum">{last ? last.score.total : '—'}</b>
+                  <div className="form-actions">
+                    <button className={`btn btn-sm ${resume || number === upNext ? 'btn-primary' : 'btn-outline'}`} onClick={() => (resume ? go('test/' + resume.id) : startForm(number, t, { timed }))}>{t(resume ? 'Resume' : last ? 'Retake' : 'Start')}</button>
+                    {last && <button className="btn btn-plain btn-sm" onClick={() => go('results/' + last.id)}>{t('Results')}</button>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <h2 className="section">{t('Test formats')}</h2>
+      <div className="card" style={{ display: 'grid', gap: 18, marginBottom: 16 }}>
         <div className="toolbar" style={{ margin: 0 }}>
           <button className="btn btn-ghost btn-sm" onClick={() => go('tutor?topic=practice')}><Icon.tutor />{t.lang === 'ru' ? 'Подобрать с AI Tutor' : 'Plan with AI Tutor'}</button>
           <div className="field"><label>{t('Difficulty')}</label>
@@ -85,34 +108,6 @@ export default function Practice() {
           </div>
         </div>
       </div>
-
-      {forms.length > 0 && (
-        <section className="card" style={{ marginTop: 20 }}>
-          <h2>{t('Numbered practice tests')}</h2>
-          <p className="muted">{t('54 Reading & Writing + 44 Math · 2 h 14 min. Each test has different questions. Only the timer setting applies.')}</p>
-          <div className="grid g4" style={{ marginTop: 14 }}>
-            {forms.map((qids, i) => {
-              const number = i + 1;
-              const title = t('Practice test {n}', { n: number });
-              const previous = sessions.find(s => s.config.formNumber === number);
-              const resume = previous?.status === 'in_progress';
-              const open = () => {
-                if (resume) return go('test/' + previous.id);
-                const cfg = { ...PRESETS[0].cfg, formNumber: number, timed, title, level: 'all', region: 'all', source: 'all' };
-                if (!timed) cfg.minutes = null;
-                return launch(title, qids, cfg);
-              };
-              return (
-                <button key={number} className="btn btn-outline" onClick={open}>
-                  {title} · {resume ? t('Resume') : previous ? t('Retake') : t('Start')}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      <h2 className="section">{t('Test formats')}</h2>
       <div className="grid g4">
         {PRESETS.map((p) => (
           <div key={p.title} className="card" style={{ display: 'flex', flexDirection: 'column' }}>
@@ -120,6 +115,7 @@ export default function Practice() {
             <div className="muted" style={{ flex: 1, marginBottom: 16 }}>{t(p.desc)}</div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
               <span className="chip accent">{levelName}</span><span className="chip">{sourceName}</span>
+              {level === 'all' && p === PRESETS[0] && <span className="chip">{t('Adaptive')}</span>}
             </div>
             <button className="btn btn-primary" onClick={() => start(p.cfg, `${t(p.title)} · ${levelName}`)}>{t('Start')}</button>
           </div>

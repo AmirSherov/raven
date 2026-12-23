@@ -156,6 +156,7 @@ class PracticeSpec(CamelModel):
     section: Literal["rw", "math", "all"] = "all"
     domain: str | None = Field(default=None, max_length=32)
     skill: str | None = Field(default=None, max_length=32)
+    skills: list[str] = Field(default_factory=list, max_length=6)  # several topics in equal parts; replaces section/domain/skill
     difficulty: Literal["easy", "medium", "hard", "all"] = "all"
     count: int = Field(default=10, ge=1, le=100)
     minutes: int | None = Field(default=None, ge=1, le=240)

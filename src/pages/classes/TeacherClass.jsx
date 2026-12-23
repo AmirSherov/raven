@@ -11,6 +11,7 @@ import InsightsTab from './Insights';
 import Gradebook from './Gradebook';
 import AttendanceTab from './Attendance';
 import StudentReport from './StudentReport';
+import { homeworkDraft, setHomeworkDraft } from './classesState';
 import { skillIndex } from '../../data/taxonomy';
 import { Err, Loading, fmtWhen, scheduleText, useAsync } from './shared';
 import { confirmDialog } from '../../components/Modal';
@@ -53,7 +54,7 @@ export default function TeacherClass({ id }) {
   const setTab = value => go('classes/' + gid + '?tab=' + value);
   const { data: g, error, reload, loading } = useAsync(() => api.get(`/groups/${gid}`), [gid]);
   const [report, setReport] = useState(null);
-  const [preset, setPreset] = useState(null);
+  const [preset, setPreset] = useState(() => homeworkDraft(gid));
   // Opens the homework editor with a practice set on one skill, for the whole group or for one student.
   const assignSkill = (skill, uid) => {
     setReport(null);
@@ -83,7 +84,7 @@ export default function TeacherClass({ id }) {
         </div>
       </div>
       <div style={{ margin: '20px 0 18px', overflowX: 'auto' }}><div className="seg">{tabs.map(([v, l]) => <button key={v} className={tab === v ? 'on' : ''} onClick={() => setTab(v)}>{l}</button>)}</div></div>
-      {tab === 'homework' && <HomeworkTab gid={gid} group={g} reload={reload} preset={preset} clearPreset={() => setPreset(null)} onAssignSkill={assignSkill} />}
+      {tab === 'homework' && <HomeworkTab gid={gid} group={g} reload={reload} preset={preset} clearPreset={() => { setPreset(null); setHomeworkDraft(null); }} onAssignSkill={assignSkill} />}
       {tab === 'exams' && <ExamsTab group={g} />}
       {tab === 'attendance' && <AttendanceTab gid={gid} group={g} onOpenStudent={setReport} reload={reload} />}
       {tab === 'gradebook' && <Gradebook gid={gid} group={g} onOpenStudent={setReport} reload={reload} />}

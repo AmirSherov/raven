@@ -20,7 +20,7 @@ from sqlalchemy import Integer, cast, delete, func, select
 from sqlalchemy.orm import Session
 
 from ..database import utcnow
-from ..models import Attempt, Domain, Mistake, Question, Skill, StudyPlan, StudyTask, User
+from ..models import Attempt, Domain, Mistake, Question, Review, Skill, StudyPlan, StudyTask, User
 from ..schemas.base import ms
 
 DEFAULTS = {"days": [0, 1, 2, 3, 4, 5], "minutesPerDay": 45, "intensity": "steady", "testEvery": 2, "focus": "balanced", "reminderTime": "18:00"}
@@ -58,9 +58,8 @@ def _difficulty(n: int, k: int) -> str:
     return "easy" if p < 0.4 else "medium" if p < 0.75 else "hard"
 
 
-def build(db: Session, user: User, plan: StudyPlan, start: date | None = None) -> int:
-    """(Re)generate tasks from ``start`` (default today). Returns the number of tasks created. Does not commit."""
-    today = start or date.today()
+def build(db: Session, user: User, plan: StudyPlan, today: date) -> int:
+    """(Re)generate tasks from ``today``, the student's own calendar date. Returns the number created. Does not commit."""
     st = settings_of(plan)
     # Past unfinished work becomes "missed"; future unfinished work is replaced.
     for t in db.scalars(select(StudyTask).where(StudyTask.user_id == user.id, StudyTask.day < today, StudyTask.status == "todo")):
@@ -89,7 +88,10 @@ def build(db: Session, user: User, plan: StudyPlan, start: date | None = None) -
     if not skills:
         return 0
     acc, mist = _stats(db, user.id)
-    open_mistakes = sum(mist.values())
+    # Mistakes that are still open plus fixed ones that are due to come back.
+    missed = select(Mistake.question_id).where(Mistake.user_id == user.id)
+    open_mistakes = sum(mist.values()) + (db.scalar(select(func.count()).select_from(Review).where(
+        Review.user_id == user.id, Review.due_at <= utcnow() + timedelta(days=1), Review.question_id.not_in(missed))) or 0)
     names = {i: n for i, _, n in skills}
     section_of = {i: s for i, s, _ in skills}
 
@@ -159,11 +161,11 @@ def build(db: Session, user: User, plan: StudyPlan, start: date | None = None) -
     return created
 
 
-def ensure_fresh(db: Session, user: User, plan: StudyPlan) -> bool:
+def ensure_fresh(db: Session, user: User, plan: StudyPlan, today: date) -> bool:
     """Rebuild once per day so the plan follows the student's latest results. Returns True when rebuilt."""
-    if plan.generated_on == date.today():
+    if plan.generated_on and plan.generated_on >= today:  # ">": another device is already in the next day
         return False
-    build(db, user, plan)
+    build(db, user, plan, today)
     return True
 
 

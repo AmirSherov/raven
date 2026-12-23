@@ -156,3 +156,33 @@
 
 .app .wg-task.k-rw, .app .wg-task.k-math, .app .wg-task.k-test { border-left-color: var(--accent-3); }
 .rv-dashboard .section-link:hover, .rv-five:hover { text-decoration: underline; }
+
+/* What to do next: after a session and on the mistakes page */
+.next-step { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; margin: 16px 0; }
+.next-step .grow { flex: 1; min-width: 240px; }
+.next-step h2 { margin: 2px 0 4px; font-size: 22px; }
+.next-step p { margin: 0; }
+.next-step .next-note { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 14px; }
+.next-note svg { width: 14px; height: 14px; }
+.next-actions { display: grid; justify-items: center; gap: 4px; }
+.next-plan { flex-basis: 100%; display: flex; align-items: center; gap: 14px; padding-top: 14px; border-top: 1px solid var(--hairline); font-size: 13px; color: var(--text-2); }
+.next-plan .progress { flex: 1; }
+.q-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0; }
+.ans-row { scroll-margin-top: 76px; }
+.history-score { font-family: var(--font-display); font-size: 22px; font-weight: 600; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 10px; margin-top: 14px; }
+.form-tile { display: grid; gap: 4px; padding: 14px 16px; border-radius: var(--radius-md); background: var(--fill-4); font-size: 13px; }
+.form-tile.next { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.form-tile b { font-size: 24px; }
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+@media (max-width: 640px) { .next-actions, .next-step > .btn, .next-actions .btn-primary { width: 100%; } .form-grid { grid-template-columns: 1fr 1fr; } }
+
+.module-path { margin-top: 16px; }
+.module-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 0; border-bottom: 1px solid var(--hairline); font-size: 14px; }
+.module-row > b { flex: 1 1 180px; }
+.module-row svg { width: 14px; color: var(--text-3); }
+.module-path p { margin: 12px 0 0; font-size: 13px; }
+
+.ex-topics { display: flex; flex-wrap: wrap; gap: 8px; }
+.ex-follow .ex-topics { margin-top: 12px; }
+.ex-topics button.chip { border: 0; cursor: pointer; }

@@ -2,6 +2,7 @@
 import re
 import secrets
 from datetime import date, datetime, timedelta, timezone
+from itertools import zip_longest
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, UploadFile
@@ -122,14 +123,21 @@ def build_practice(db: Session, spec) -> dict:
         qids = [q for q in wanted if q in found]
     else:
         stmt = select(Question.id).where(Question.is_active, Question.exam_only.is_not(True))
+        if spec.difficulty != "all":
+            stmt = stmt.where(Question.difficulty == spec.difficulty)
+        if spec.skills:
+            pools = [list(db.scalars(stmt.where(Question.skill_id == k).order_by(func.random()).limit(spec.count))) for k in dict.fromkeys(spec.skills)]
+            qids = [q for row in zip_longest(*pools) for q in row if q][:spec.count]
+            if not qids:
+                raise HTTPException(422, "No questions match this practice set")
+            return {"kind": "set", "qids": qids, "count": len(qids), "minutes": spec.minutes, "section": "all", "domain": None, "skill": None,
+                    "skills": list(dict.fromkeys(spec.skills)), "difficulty": spec.difficulty, "picked": False}
         if spec.section != "all":
             stmt = stmt.where(Question.section == spec.section)
         if spec.domain:
             stmt = stmt.where(Question.domain_id == spec.domain)
         if spec.skill:
             stmt = stmt.where(Question.skill_id == spec.skill)
-        if spec.difficulty != "all":
-            stmt = stmt.where(Question.difficulty == spec.difficulty)
         qids = list(db.scalars(stmt.order_by(func.random()).limit(spec.count)))
     if not qids:
         raise HTTPException(422, "No questions match this practice set")

@@ -1,7 +1,6 @@
 """Input/output guards, quick-action shortcuts and the typed card builders the agent reuses. The model never supplies identity, SQL, URLs or writes."""
 import re
 import unicodedata
-from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,6 +8,7 @@ from sqlalchemy import and_, case, func, select
 
 from ..models import Attempt, Bookmark, Mistake, Question, Skill, StudyPlan, StudyTask, TestSession
 from ..schemas.plan import PlanSettings
+from .learning import student_today
 from .plan import settings_of
 
 
@@ -167,7 +167,7 @@ def execute(db, uid, calls, skills, lang, previous=()):
             card["presets"] = [preset] if preset else (["half", "full"] if weak else ["diagnostic", "full"])
         elif name == "schedule":
             tasks = db.scalars(select(StudyTask).where(StudyTask.user_id == uid, StudyTask.status == "todo",
-                               StudyTask.day >= date.today()).order_by(StudyTask.day, StudyTask.position).limit(4))
+                               StudyTask.day >= student_today(db)).order_by(StudyTask.day, StudyTask.position).limit(4))
             card["tasks"] = [{"id": t.id, "day": str(t.day), "title": t.title, "minutes": t.minutes} for t in tasks]
         elif name == "resume":
             sessions = db.execute(select(TestSession.id, TestSession.config).where(

@@ -164,19 +164,18 @@ def grade(db, p):
     p.score = score_session(pairs)
     for q, answer in pairs:
         if answer is not None:
-            record_answer(db, p.user_id, q, answer)
+            record_answer(db, p.user_id, q, answer, review=False)
             db.flush()
 
 
 def rank(people):
-    for n, p in enumerate(
-        sorted(
-            (p for p in people if p.score and p.status == "submitted"),
-            key=lambda p: (-p.score["total"], -p.score["correct"], p.user_id),
-        ),
-        1,
-    ):
-        p.rank = n
+    """Places by score; equal results share a place (1, 1, 3)."""
+    def result(p):
+        return -p.score["total"], -p.score["correct"]
+
+    ranked = sorted((p for p in people if p.score and p.status == "submitted"), key=lambda p: (*result(p), p.user_id))
+    for n, p in enumerate(ranked, 1):
+        p.rank = ranked[n - 2].rank if n > 1 and result(ranked[n - 2]) == result(p) else n
 
 
 def finish(db, e, people, now):

@@ -1109,7 +1109,7 @@ mark.hl { background: color-mix(in srgb, #ffd60a 55%, transparent); color: inher
 .skill-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .skill-strip button.chip { border: 0; cursor: pointer; font-family: inherit; }
 
-.ans-list { display: grid; }
+.ans-list { display: grid; grid-template-columns: minmax(0, 1fr); }
 .ans-row { border-bottom: 1px solid var(--hairline); }
 .ans-row:last-child { border-bottom: 0; }
 .ans-head { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 4px; background: transparent; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }

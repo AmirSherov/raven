@@ -193,7 +193,7 @@ export function useQuestions(ids) {
 
 async function hydrate(data) {
   if (data.activeExam) return;
-  await loadQuestions([...data.sessions.flatMap(s => s.qids), ...Object.keys(data.bookmarks), ...Object.keys(data.mistakes)]);
+  await loadQuestions([...data.sessions.flatMap(s => s.qids), ...Object.keys(data.bookmarks), ...Object.keys(data.mistakes), ...data.learning.due]);
 }
 
 async function bootstrap() {
@@ -445,6 +445,18 @@ export async function finishSession(id, { stage } = {}) {
   announce();
   resync();
   if (session.config.assignmentId) refreshOverview(true);
+}
+
+/** Close module `index` of an adaptive test: the server grades it and returns the test with its second module chosen. */
+export async function finishModule(id, index) {
+  const epoch = accountEpoch;
+  const failures = writeFailures;
+  await flushWrites();
+  if (epoch !== accountEpoch || failures !== writeFailures || state.sync.error) throw new Error('Save failed');
+  const next = await api.post(`/sessions/${id}/modules/${index}/finish`);
+  await loadQuestions(next.qids);
+  if (epoch !== accountEpoch) return;
+  mapSession(id, () => next);
 }
 
 export async function resetAll() {

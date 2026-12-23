@@ -2,8 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { api } from './api';
 import { getState } from './store';
-import { filteredSet, launch, smartSet, testSet } from './practice';
-import { startSecondChance } from './pages/Results';
+import { filteredSet, launch, nextForm, PRESETS, smartSet, startDiagnostic, startForm, startReview, testSet } from './practice';
 
 
 let state = { data: null, at: 0, error: '' };
@@ -45,17 +44,37 @@ export function startTask(task, t) {
     return launch(t(task.title), set, { ...extra, mode: 'plan', autoMinutes: true });
   }
   if (task.kind === 'review') {
-    const { mistakes } = getState();
-    const ids = Object.entries(mistakes).sort((a, b) => a[1].at - b[1].at).slice(0, task.count).map(([q]) => q);
+    // Questions due today come first, then the oldest open mistakes.
+    const { mistakes, learning } = getState();
+    const open = Object.entries(mistakes).sort((a, b) => a[1].at - b[1].at).map(([q]) => q);
+    const ids = [...new Set([...learning.due, ...open])].slice(0, task.count);
     if (!ids.length) return launch(t('Smart drill'), smartSet(10), { ...extra, mode: 'smart' });
-    startSecondChance(ids, Object.fromEntries(ids.map((q) => [q, mistakes[q]?.response ?? null])), t('Mistake review'), extra);
-    return true;
+    return startReview(ids, t('Mistake review'), extra);
   }
   if (task.kind === 'test') {
     const full = task.count >= 90;
-    const cfg = full ? { section: 'full', rwCount: 54, mathCount: 44, minutes: 134 } : { section: 'full', rwCount: 27, mathCount: 22, minutes: 67 };
+    const form = full && nextForm();
+    if (form) return startForm(form, t, extra);
+    const { cfg } = PRESETS[full ? 0 : 1];
     const run = { ...cfg, level: 'all', source: 'all', region: getState().profile.region || 'all', timed: true, title: t(task.title) };
     return launch(t(task.title), testSet(run), { ...run, ...extra });
   }
   return launch(t(task.title), smartSet(task.count || 10), { ...extra, mode: 'smart', autoMinutes: true });
+}
+
+/**
+ * The one recommendation every screen agrees on: today's next plan task, then reviews that are due,
+ * then the diagnostic for a new student, then a smart drill.
+ */
+export function nextAction(data, learning, t) {
+  const task = tasksOn(data, todayIso()).find((x) => x.status === 'todo');
+  if (task) {
+    return { kind: 'task', task, title: t(task.title), info: t('{n} questions · ~{m} min', { n: task.count, m: task.minutes }), start: () => startTask(task, t) };
+  }
+  if (learning.due.length) {
+    const ids = learning.due.slice(0, 10);
+    return { kind: 'review', title: t('Mistake review'), info: t('{n} questions · ~{m} min', { n: ids.length, m: Math.ceil(ids.length * 1.5) }), start: () => startReview(ids, t('Mistake review')) };
+  }
+  if (!learning.total) return { kind: 'diagnostic', title: t('SAT diagnostic'), info: t('20 questions · 30 min'), start: () => startDiagnostic(t('SAT diagnostic')) };
+  return { kind: 'smart', title: t('Smart drill'), info: t('10 questions · Untimed'), start: () => launch(t('Smart drill'), smartSet(), { mode: 'smart', timed: false }) };
 }

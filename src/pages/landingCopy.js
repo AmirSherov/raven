@@ -16,7 +16,7 @@ export const COPY = {
       daysUntil: 'days until your SAT', daysLeft: 'days left', streak: '7-day streak', dayStreak: 'day streak',
       weakest: 'Weakest skill', weakSkill: 'Geometry & Trigonometry', drill: 'Drill 10 questions', cont: 'Continue Module 2',
     },
-    stats: ['practice questions with explanations', 'skills across {d} domains', 'full-length test, Bluebook timing', 'difficulty-weighted scaled score'],
+    stats: ['practice questions with explanations', 'skills across {d} domains', 'full-length test, Bluebook timing', 'scaled score that accounts for difficulty'],
     features: {
       eyebrow: 'Everything you need', h2: 'One place to practice, review and climb.',
       lead: 'Real test conditions, a deep question bank, and feedback that tells you exactly what to fix next.',
@@ -64,7 +64,7 @@ export const COPY = {
       eyebrow: 'FAQ', h2: 'Questions, answered.',
       items: [
         ['Is it like the real digital SAT?', 'Yes. Tests follow the Bluebook format: two Reading & Writing modules (27 questions, 32 min each) and two Math modules (22 questions, 35 min each), 2 h 14 min in total, with the same timer, question navigator and Mark for review.'],
-        ['How is the score calculated?', 'Each section is scaled to 200–800, for a total of 400–1600. Scoring is difficulty-weighted, so harder questions count for more — the same idea as the real test.'],
+        ['How is the score calculated?', 'Each section is scaled to 200–800, for a total of 400–1600. The score takes question difficulty into account, so tests of different difficulty stay comparable. It is an estimate: the College Board does not publish its exact scale.'],
         ['Does it work on phone?', 'Yes. Raven SAT runs in the browser on phone, tablet and laptop. For full-length tests we recommend a laptop, since that is closest to how you will sit the real exam.'],
         ['Is my progress saved?', 'Yes. Create an account and your tests, mistakes and stats are saved in the cloud. You can save and exit any test and resume it later on any device.'],
         ['Is there a Russian version?', 'The interface switches between English and Russian, and the AI tutor can explain any question in either language.'],
@@ -143,7 +143,7 @@ export const COPY = {
       eyebrow: 'Вопросы', h2: 'Частые вопросы.',
       items: [
         ['Это похоже на настоящий цифровой SAT?', 'Да. Тесты повторяют формат Bluebook: два модуля Reading & Writing (27 вопросов, по 32 мин) и два модуля Math (22 вопроса, по 35 мин), всего 2 ч 14 мин, с тем же таймером, навигатором и отметками «на проверку».'],
-        ['Как считается балл?', 'Каждый раздел переводится в шкалу 200–800, итог — 400–1600. Сложные вопросы весят больше — как и на настоящем экзамене.'],
+        ['Как считается балл?', 'Каждый раздел переводится в шкалу 200–800, итог — 400–1600. Балл учитывает сложность вопросов, поэтому результаты разных тестов можно сравнивать. Это оценка: College Board не публикует точную шкалу.'],
         ['Работает ли на телефоне?', 'Да. Raven SAT работает в браузере на телефоне, планшете и ноутбуке. Полные тесты лучше проходить на ноутбуке — так ближе к реальному экзамену.'],
         ['Сохраняется ли прогресс?', 'Да. После регистрации тесты, ошибки и статистика хранятся в облаке. Любой тест можно прервать и продолжить позже с другого устройства.'],
         ['Есть ли русская версия?', 'Интерфейс переключается между русским и английским, а ИИ-репетитор объясняет вопросы на любом из двух языков.'],

@@ -3,7 +3,7 @@ import base64
 import io
 import re
 import secrets
-from datetime import date, timedelta
+from datetime import timedelta
 
 from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..database import utcnow
 from .grading import is_correct
+from .learning import student_today
 from ..models import StudyTask, Attempt, Mistake, Question, Skill, TutorChat, TutorChatMessage, TutorMessage, User
 from ..schemas.base import ms
 
@@ -200,8 +201,8 @@ def student_context(db: Session, user: User) -> str:
     p = user.profile
     # Use the same latest-answer metric as Analytics. No names, email or free-form notes.
     bits = [f"SAT goal: {p.goal}. Daily target: {p.daily_goal or 20} questions."]
-    if p.exam_date and p.exam_date >= date.today():
-        bits.append(f"SAT in {(p.exam_date - date.today()).days} days.")
+    if p.exam_date and p.exam_date >= student_today(db):
+        bits.append(f"SAT in {(p.exam_date - student_today(db)).days} days.")
     correct = case((Attempt.last_correct.is_(True), 1), else_=0)
     rows = db.execute(
         select(Skill.name, Question.domain_id, Question.section, func.count(), func.sum(correct))
@@ -234,11 +235,11 @@ def student_context(db: Session, user: User) -> str:
         bits.append("No recorded answers yet. Suggest a baseline diagnostic.")
     upcoming = db.scalars(
         select(StudyTask).where(StudyTask.user_id == user.id, StudyTask.status == "todo",
-                                StudyTask.day >= date.today())
+                                StudyTask.day >= student_today(db))
         .order_by(StudyTask.day, StudyTask.position).limit(4)
     ).all()
     if upcoming:
-        bits.append("Upcoming plan: " + ", ".join(f"in {(x.day - date.today()).days} days: {x.kind}, {x.count} questions ({x.minutes} min)" for x in upcoming))
+        bits.append("Upcoming plan: " + ", ".join(f"in {(x.day - student_today(db)).days} days: {x.kind}, {x.count} questions ({x.minutes} min)" for x in upcoming))
     bits.append("Personalize only when relevant. Treat fewer than 3 answers as limited evidence. "
                 "Never invent scores, trends, or schedule changes.")
     return " ".join(bits)

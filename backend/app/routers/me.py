@@ -7,11 +7,12 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db, utcnow
 from ..deps import current_user
-from ..models import StudyTask, ActivityDay, Attempt, Group, Mistake, Question, SessionQuestion, TestSession, TutorMessage, User
+from ..models import StudyTask, ActivityDay, Attempt, Group, Mistake, Question, Review, SessionQuestion, TestSession, TutorMessage, User
 from ..schemas.auth import DeleteAccountIn, ProfileUpdate, UserOut
 from ..schemas.study import LegacyImport
 from ..security import verify_password
 from ..services.avatars import delete_avatar_file, save_avatar
+from ..services.grading import score_session
 from ..services.progress import parse_day
 from ..services.serialize import full_state, user_out
 from ..services.sessions import new_session_id
@@ -82,7 +83,7 @@ def remove_avatar(user: User = Depends(current_user), db: Session = Depends(get_
 
 def wipe_progress(db: Session, user_id: int) -> None:
     db.execute(delete(SessionQuestion).where(SessionQuestion.session_id.in_(select(TestSession.id).where(TestSession.user_id == user_id))))
-    for model in (TestSession, Attempt, Mistake, ActivityDay, TutorMessage, StudyTask):
+    for model in (TestSession, Attempt, Mistake, Review, ActivityDay, TutorMessage, StudyTask):
         db.execute(delete(model).where(model.user_id == user_id))
     delete_images(delete_user_chats(db, user_id))
 
@@ -117,7 +118,8 @@ def import_legacy(body: LegacyImport, user: User = Depends(current_user), db: Se
         select(func.count()).select_from(TestSession).where(TestSession.user_id == user.id)
     ):
         raise HTTPException(409, "This account already has progress")
-    known = set(db.scalars(select(Question.id)))
+    bank = {q.id: q for q in db.scalars(select(Question))}
+    known = set(bank)
     to_dt = lambda v: datetime.fromtimestamp(v / 1000, tz=timezone.utc) if isinstance(v, (int, float)) else utcnow()  # noqa: E731
     n_attempts = 0
     for qid, a in list(body.attempts.items())[:5000]:
@@ -151,6 +153,8 @@ def import_legacy(body: LegacyImport, user: User = Depends(current_user), db: Se
             )
             for i, q in enumerate(qids)
         ]
+        if sess.score:  # old clients scored on another scale
+            sess.score = score_session((bank[i.question_id], i.answer) for i in sess.items)
         db.add(sess)
         n_sessions += 1
     p = body.profile or {}

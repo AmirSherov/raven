@@ -1,17 +1,36 @@
-import { Pace, Similar } from '../components/PracticeInsights';
+import { useState } from 'react';
+import { Pace } from '../components/PracticeInsights';
 import Coach from '../components/Coach';
-import { launch } from '../practice';
+import { Icon } from '../components/Icons';
+import NextStep from '../components/NextStep';
 import { useStore } from '../store';
-import { getQuestion } from '../data/bank';
 import { skillIndex } from '../data/taxonomy';
 import { go } from '../router';
 import { useT } from '../i18n';
+import { AttemptView } from './classes/AttemptView';
 
-export function startSecondChance(qids, prev, title, extra = {}) {
-  return launch(title, qids, { mode: 'retry', prev, ...extra });
+// Adaptive tests: what each first module led to.
+function ModulePath({ session }) {
+  const t = useT();
+  const routes = session.config.routes;
+  if (!routes || !session.modules) return null;
+  const part = (m) => { const ids = session.qids.slice(m.start, m.end); return `${ids.filter((q) => session.grades[q]).length}/${ids.length}`; };
+  return <section className="card module-path">
+    <h3>{t('How the test adapted')}</h3>
+    {['rw', 'math'].filter((s) => routes[s]).map((s) => {
+      const [first, second] = session.modules.filter((m) => m.section === s);
+      const harder = routes[s].level === 'harder';
+      return <div key={s} className="module-row">
+        <b>{t(s === 'rw' ? 'Reading & Writing' : 'Math')}</b>
+        <span>{t('Module 1')} <b className="tnum">{part(first)}</b></span>
+        <Icon.arrow />
+        <span>{t('Module 2')} <b className="tnum">{part(second)}</b></span>
+        <span className={`chip ${harder ? 'accent' : ''}`}>{t(harder ? 'Harder' : 'Easier')}</span>
+      </div>;
+    })}
+    <p className="muted">{t('60% correct in module 1 opens the harder module 2, where the top scores are. The scale takes the difficulty into account and is an estimate, not the official one.')}</p>
+  </section>;
 }
-
-export const fmtSecs = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : `${Math.round(s)}s`);
 
 // Homework whose answers the teacher reveals later: confirm it was sent, show what was answered, keep correctness hidden.
 function HiddenResults({ session }) {
@@ -42,17 +61,17 @@ export default function Results({ id }) {
   const t = useT();
   const session = useStore((s) => s.sessions.find((x) => x.id === id));
   const onboarded = useStore((s) => s.profile.onboarded);
+  const [pick, setPick] = useState(null);
   if (session?.config?.mode === 'diagnostic' && !onboarded) { go('onboarding'); return null; }
   if (session?.config.mode === 'homework' && session.status === 'done' && !session.config.reveal) return <HiddenResults session={session} />;
   if (!session || !session.score) return <div className="page"><div className="empty"><h3>{t('Results not found')}</h3><button className="btn btn-primary" onClick={() => go('practice')}>{t('Back to practice')}</button></div></div>;
   const { score } = session;
   const hw = session.config.mode === 'homework';
 
-  const rows = session.qids.map((qid, i) => {
-    const q = getQuestion(qid);
-    return { i, q, resp: session.answers[qid], ok: session.grades[qid] };
-  }).filter((r) => r.q);
-  const wrong = rows.filter((r) => !r.ok);
+  const attempt = {
+    answers: session.qids.map((q) => ({ q, a: session.answers[q], ok: session.grades[q], t: session.times?.[q], f: session.flagged.includes(q) })),
+    correct: score.correct, count: score.count, finishedAt: session.finishedAt,
+  };
   const summary = Object.entries(session.skillSummary).map(([id, v]) =>
     t(skillIndex[id]?.name || id) + ' ' + v.correct + '/' + v.total + ' (' + t('Omitted') + ' ' + v.omitted + ')').join(', ');
   const mins = Math.round((session.elapsed || 0) / 60);
@@ -113,39 +132,12 @@ export default function Results({ id }) {
         </div>
       </div>}
 
-      <Pace data={session.pace} single />
-      {wrong.length > 0 && (
-        <div className="card accent" style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
-          <div style={{ flex: 1, minWidth: 220 }}>
-            <h3>{t('Second chance: {n} {m}', { n: wrong.length, m: t.n(wrong.length, 'mistake') })}</h3>
-            <div className="muted">{t('Correct answers stay hidden. Try each one again, check your work, and then read the explanations.')}</div>
-          </div>
-          <button className="btn btn-primary" onClick={() => startSecondChance(wrong.map((r) => r.q.id), Object.fromEntries(wrong.map((r) => [r.q.id, r.resp ?? null])), `${t('Second chance')} · ${session.config.title}`)}>{t('Start mini test')}</button>
-        </div>
-      )}
+      <ModulePath session={session} />
+      <NextStep session={session} />
 
-      <h2 className="section">{t('Your answers')}</h2>
-      <div className="card">
-        {rows.map((r) => {
-          const blank = r.resp == null || r.resp === '';
-          return (
-            <div key={r.q.id} id={'answer-' + r.i} className="row result-answer">
-              <div className="q-num" style={{ background: r.ok ? 'var(--good)' : blank ? 'var(--surface-3)' : 'var(--bad)', color: blank && !r.ok ? 'var(--text)' : '#fff' }}>{r.i + 1}</div>
-              <div className="grow">
-                <div className="ttl" style={{ fontSize: 14 }}>{t(skillIndex[r.q.skill].name)}</div>
-                <div className="clamp">{r.q.prompt}</div>
-              </div>
-              {session.times?.[r.q.id] > 0 && <span className="muted tnum" title={t('Time spent')}>{fmtSecs(session.times[r.q.id])}</span>}
-              <span className={`chip ${r.q.difficulty} hide-sm`}>{t(r.q.difficulty)}</span>
-              <span className="row-status" style={{ color: r.ok ? 'var(--good)' : 'var(--bad)' }}>
-                {r.ok ? t('Correct') : blank ? t('Omitted') : `${t('Incorrect')} (${r.q.type === 'spr' ? r.resp : String.fromCharCode(65 + Number(r.resp))})`}
-              </span>
-              <button className="section-link" onClick={() => go('tutor?q=' + encodeURIComponent(r.q.id) + (blank ? '' : '&a=' + encodeURIComponent(r.resp)))}>{t('Explain')}</button>
-              {!r.ok && <Similar q={r.q} exclude={session.qids} />}
-            </div>
-          );
-        })}
-      </div>
+      <h2 className="section">{t('Question review')}</h2>
+      <div className="card"><AttemptView key={id} attempt={attempt} own pick={pick} /></div>
+      <Pace data={session.pace} single onPick={(index) => setPick({ index })} />
     </div>
   );
 }
