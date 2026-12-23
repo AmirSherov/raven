@@ -1,7 +1,7 @@
 import { Similar } from '../components/PracticeInsights';
 import { useState } from 'react';
 import { useStore, updateSession, finishSession, setSessionAnswer } from '../store';
-import { getQuestion, isCorrect } from '../data/bank';
+import { getQuestion } from '../data/bank';
 import { go } from '../router';
 import { Passage, Choices, Explanation, QuestionMeta } from '../components/QuestionView';
 import { useT } from '../i18n';
@@ -25,7 +25,7 @@ export default function SecondChance({ id }) {
   const q = qs[idx];
   const resp = session.answers[q.id];
   const answered = qs.filter((x) => session.answers[x.id] != null && session.answers[x.id] !== '').length;
-  const fixedCount = qs.filter((x) => isCorrect(x, session.answers[x.id])).length;
+  const fixedCount = session.fixedCount || 0;
 
   const blocked = prev[q.id] != null && prev[q.id] !== '' ? (q.type === 'spr' ? [prev[q.id]] : [Number(prev[q.id])]) : [];
 
@@ -45,7 +45,7 @@ export default function SecondChance({ id }) {
 
   const status = (x) => {
     if (stage === 'retry') return session.answers[x.id] != null && session.answers[x.id] !== '' ? 'answered' : '';
-    return isCorrect(x, session.answers[x.id]) ? 'ok' : 'bad';
+    return session.grades?.[x.id] ? 'ok' : 'bad';
   };
 
   return (
@@ -94,9 +94,9 @@ export default function SecondChance({ id }) {
             locked={stage !== 'retry'} reveal={stage === 'explained'}
           />
           {stage === 'checked' && (
-            <div className="explain" style={{ borderColor: isCorrect(q, resp) ? 'var(--good)' : 'var(--bad)' }}>
-              <h4 style={{ color: isCorrect(q, resp) ? 'var(--good)' : 'var(--bad)' }}>{t(isCorrect(q, resp) ? 'Fixed. Nice work.' : 'Still incorrect.')}</h4>
-              <div className="muted">{t(isCorrect(q, resp) ? 'This question has been removed from your mistakes.' : 'The answer will be shown in the explanation step.')}</div>
+            <div className="explain" style={{ borderColor: session.grades?.[q.id] ? 'var(--good)' : 'var(--bad)' }}>
+              <h4 style={{ color: session.grades?.[q.id] ? 'var(--good)' : 'var(--bad)' }}>{t(session.grades?.[q.id] ? 'Fixed. Nice work.' : 'Still incorrect.')}</h4>
+              <div className="muted">{t(session.grades?.[q.id] ? 'This question has been removed from your mistakes.' : 'The answer will be shown in the explanation step.')}</div>
             </div>
           )}
           {stage === 'explained' && <Similar q={q} exclude={session.qids} />}

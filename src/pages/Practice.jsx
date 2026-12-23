@@ -1,17 +1,15 @@
-import { useMemo, useState } from 'react';
-import { useStore, createSession, getState } from '../store';
-import { practiceForms } from '../data/practiceForms';
-import { allQuestions, filterQuestions } from '../data/bank';
+import { useState } from 'react';
+import { useStore } from '../store';
 import { go } from '../router';
-import { makeRng } from '../data/rng';
+
 import photo2 from '../assets/student-2.jpg';
 import { useT } from '../i18n';
 import { DOMAINS } from '../data/taxonomy';
 import { Icon } from '../components/Icons';
-import { filteredQids, launch, minutesFor, smartQids, weakSkills, startDiagnostic } from '../practice';
+import { filteredSet, launch, smartSet, testSet, startDiagnostic } from '../practice';
 import { skillIndex } from '../data/taxonomy';
 
-const ORDER = { hard: 0, medium: 1, easy: 2 };
+
 
 function Seg({ value, onChange, options }) {
   const t = useT();
@@ -20,31 +18,6 @@ function Seg({ value, onChange, options }) {
       {options.map(([v, l]) => <button key={v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>{t(l)}</button>)}
     </div>
   );
-}
-
-export function buildTest(cfg) {
-  const st = getState();
-  const rng = makeRng('t' + Date.now());
-  const pick = (section, n) => {
-    let pool = filterQuestions({ section, region: cfg.region, source: cfg.source, difficulty: cfg.level === 'all' || cfg.level === 'hard-easy' ? 'all' : cfg.level });
-    // Prefer questions the student hasn't seen yet.
-    const fresh = pool.filter((q) => !st.attempts[q.id]);
-    if (fresh.length >= n) pool = fresh;
-    let chosen = rng.sample(pool, n);
-    if (cfg.level === 'hard-easy') {
-      // ensure a spread across levels, then order from hardest to easiest
-      const by = { hard: [], medium: [], easy: [] };
-      rng.shuffle(pool).forEach((q) => by[q.difficulty].push(q));
-      const third = Math.ceil(n / 3);
-      chosen = [...by.hard.slice(0, third), ...by.medium.slice(0, third), ...by.easy.slice(0, n - 2 * third)];
-      chosen.sort((a, b) => ORDER[a.difficulty] - ORDER[b.difficulty]);
-    }
-    return chosen;
-  };
-  let qs = [];
-  if (cfg.section === 'full') qs = [...pick('rw', cfg.rwCount), ...pick('math', cfg.mathCount)];
-  else qs = pick(cfg.section, cfg.count);
-  return qs.map((q) => q.id);
 }
 
 export const PRESETS = [
@@ -58,37 +31,30 @@ export default function Practice() {
   const t = useT();
   const profile = useStore((s) => s.profile);
   const sessions = useStore((s) => s.sessions);
-  const questions = allQuestions();
-  const forms = useMemo(() => practiceForms(questions), [questions]);
+  const learning = useStore(s => s.learning);
+  const forms = Array.from({ length: learning.formCount }, (_, i) => ({ kind: 'form', number: i + 1 }));
   const [level, setLevel] = useState('hard-easy');
   const [source, setSource] = useState('all');
   const [region, setRegion] = useState(profile.region || 'US');
   const [timed, setTimed] = useState(true);
   const [custom, setCustom] = useState({ section: 'rw', count: 10, domain: 'all', skill: 'all', difficulty: 'all' });
   const [smart, setSmart] = useState({ section: 'all', count: 10 });
-  const attempts = useStore((s) => s.attempts);
-  const weak = weakSkills(attempts, { section: smart.section }).filter((w) => w.attempted > 0).slice(0, 3);
+  const weak = learning.ranked.filter(w => w.attempted && (smart.section === 'all' || w.section === smart.section)).slice(0, 3);
   const domains = DOMAINS.filter((d) => d.section === custom.section);
   const skills = custom.domain === 'all' ? domains.flatMap((d) => d.skills) : (domains.find((d) => d.id === custom.domain)?.skills || []);
-  const runSmart = () => {
-    const qids = smartQids(smart.count, { section: smart.section });
-    if (!launch(t('Smart drill'), qids, { mode: 'smart', minutes: timed ? minutesFor(qids) : null, timed })) alert(t('No questions match these filters.'));
-  };
+  const runSmart = () => launch(t('Smart drill'), smartSet(smart.count, { section: smart.section }), { mode: 'smart', autoMinutes: timed, timed });
   const runCustom = () => {
-    const qids = filteredQids({ section: custom.section, domain: custom.domain, skill: custom.skill, difficulty: custom.difficulty, region }, custom.count);
+    const { count, ...filters } = custom;
     const label = custom.skill !== 'all' ? t(skillIndex[custom.skill]?.name) : custom.domain !== 'all' ? t(DOMAINS.find((d) => d.id === custom.domain)?.name) : t(custom.section === 'rw' ? 'Reading & Writing' : 'Math');
-    if (!launch(t('{name} drill', { name: label }) + ` · ${custom.count}`, qids, { minutes: timed ? minutesFor(qids) : null, timed })) alert(t('No questions match these filters.'));
+    return launch(t('{name} drill', { name: label }) + ` · ${count}`, filteredSet({ ...filters, region }, count), { autoMinutes: timed, timed });
   };
 
   const start = (base, title) => {
-    const cfg = { ...base, level, source, region, timed, title };
-    const qids = buildTest(cfg);
-    if (!qids.length) { alert(t('No questions match these filters.')); return; }
-    const id = createSession({ ...cfg, minutes: timed ? base.minutes : null }, qids);
-    go('test/' + id);
+    const cfg = { ...base, level, source, region, timed, minutes: timed ? base.minutes : null };
+    return launch(title, testSet(cfg), cfg);
   };
 
-  const levelName = t({ 'hard-easy': 'Hard → Easy', all: 'Mixed', hard: 'Hard', medium: 'Medium', easy: 'Easy' }[level]);
+  const levelName = t({ all: 'Mixed', 'hard-easy': 'Hard → Easy', easy: 'Easy', medium: 'Medium', hard: 'Hard' }[level]);
   const sourceName = t({ all: 'Mixed sources', toptier: 'Top Tier', dsat: 'DSAT', bluebook: 'Bluebook' }[source]);
 
   return (
@@ -134,7 +100,7 @@ export default function Practice() {
                 if (resume) return go('test/' + previous.id);
                 const cfg = { ...PRESETS[0].cfg, formNumber: number, timed, title, level: 'all', region: 'all', source: 'all' };
                 if (!timed) cfg.minutes = null;
-                go('test/' + createSession(cfg, qids));
+                return launch(title, qids, cfg);
               };
               return (
                 <button key={number} className="btn btn-outline" onClick={open}>

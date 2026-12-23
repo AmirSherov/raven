@@ -1,7 +1,9 @@
 // Hand-pick questions from the bank for a homework set: filter, search, preview, and keep an ordered selection.
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useT } from '../../i18n';
-import { allQuestions, filterQuestions, getQuestion } from '../../data/bank';
+import { cacheQuestions } from '../../data/bank';
+import { useQuestions } from '../../store';
+import { api } from '../../api';
 import { DOMAINS, skillIndex } from '../../data/taxonomy';
 import { Icon } from '../../components/Icons';
 import { QuestionDetail } from './AttemptView';
@@ -20,13 +22,25 @@ export default function QuestionPicker({ value, onChange }) {
   const domains = DOMAINS.filter((d) => f.section === 'all' || d.section === f.section);
   const skills = f.domain ? (DOMAINS.find((d) => d.id === f.domain)?.skills || []) : domains.flatMap((d) => d.skills);
 
-  const list = useMemo(() => {
-    const needle = f.q.trim().toLowerCase();
-    return filterQuestions({ section: f.section, domain: f.domain || 'all', skill: f.skill || 'all', difficulty: f.difficulty })
-      .filter((q) => !needle || q.id.toLowerCase() === needle || `${q.prompt} ${q.passage || ''}`.toLowerCase().includes(needle));
-  }, [f]);
-  const shown = view === 'browse' ? list.slice(page * PAGE, (page + 1) * PAGE) : value.map(getQuestion).filter(Boolean);
-  const pages = Math.ceil(list.length / PAGE);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const selected = useQuestions(value);
+  useEffect(() => {
+    const controller = new AbortController();
+    setResult(null);
+    setError('');
+    const timer = setTimeout(() => {
+      api.post('/questions/page?page=' + page + '&size=' + PAGE, f, { signal: controller.signal })
+        .then(data => {
+          if (controller.signal.aborted) return;
+          cacheQuestions(data.questions);
+          setResult(data);
+        }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
+    }, 160);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [page, f]);
+  const shown = view === 'browse' ? result?.questions || [] : selected;
+  const pages = Math.ceil((result?.total || 0) / PAGE);
 
   const toggle = (id) => onChange(chosen.has(id) ? value.filter((x) => x !== id) : value.length >= MAX_PICK ? value : [...value, id]);
   const move = (id, d) => {
@@ -36,7 +50,6 @@ export default function QuestionPicker({ value, onChange }) {
   };
   const addPage = () => onChange([...value, ...shown.map((q) => q.id).filter((id) => !chosen.has(id))].slice(0, MAX_PICK));
 
-  if (!allQuestions().length) return <div className="muted">{t('The question bank is still loading…')}</div>;
   return (
     <div className="picker">
       <div className="picker-top">
@@ -49,7 +62,7 @@ export default function QuestionPicker({ value, onChange }) {
 
       {view === 'browse' && (
         <div className="picker-filters">
-          <div className="search-field" style={{ gridColumn: '1 / -1' }}><Icon.search /><input className="input" value={f.q} onChange={(e) => set({ q: e.target.value })} placeholder={t('Search text or question id…')} aria-label={t('Search')} /></div>
+          <div className="search-field" style={{ gridColumn: '1 / -1' }}><Icon.search /><input className="input" value={f.q} maxLength={250} onChange={(e) => set({ q: e.target.value })} placeholder={t('Search text or question id…')} aria-label={t('Search')} /></div>
           <select className="select" value={f.section} onChange={(e) => set({ section: e.target.value, domain: '', skill: '' })} aria-label={t('Section')}>
             <option value="all">{t('Both sections')}</option><option value="rw">{t('Reading & Writing')}</option><option value="math">{t('Math')}</option>
           </select>
@@ -65,9 +78,10 @@ export default function QuestionPicker({ value, onChange }) {
         </div>
       )}
 
+      {error && <button className="btn btn-ghost" type="button" onClick={() => setF({ ...f })}>{t(error)} · {t('Try again')}</button>}
       <div className="picker-list">
         {view === 'browse' && <div className="picker-meta muted">
-          <span>{t('{n} questions found', { n: list.length })}</span>
+          <span>{t('{n} questions found', { n: result?.total ?? '…' })}</span>
           {shown.length > 0 && <button type="button" className="btn btn-plain btn-sm" onClick={addPage} disabled={value.length >= MAX_PICK}>+ {t('Add all on this page')}</button>}
         </div>}
         {view === 'chosen' && !value.length && <div className="muted" style={{ padding: 14 }}>{t('No questions selected yet. Pick them in “Browse bank”.')}</div>}

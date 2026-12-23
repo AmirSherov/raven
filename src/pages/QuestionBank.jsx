@@ -1,10 +1,12 @@
 import { Similar } from '../components/PracticeInsights';
 import { strategies } from '../subjects';
 import Coach from '../components/Coach';
-import { useEffect, useMemo, useState } from 'react';
-import { useStore, recordAnswer, createSession } from '../store';
+import { useEffect, useState } from 'react';
+import { useStore, recordAnswer, loadQuestions } from '../store';
 import { useT } from '../i18n';
-import { allQuestions, filterQuestions, getQuestion } from '../data/bank';
+import { launch, filteredSet } from '../practice';
+import { api } from '../api';
+import { cacheQuestions, getQuestion } from '../data/bank';
 import { DOMAINS, skillIndex } from '../data/taxonomy';
 import { go } from '../router';
 
@@ -62,34 +64,40 @@ export default function QuestionBank() {
   const [open, setOpen] = useState(null);
   const set = (k, v) => { setF((p) => ({ ...p, [k]: v, ...(k === 'section' ? { domain: 'all', skill: 'all' } : k === 'domain' ? { skill: 'all' } : {}) })); setPage(0); };
 
-  const list = useMemo(() => filterQuestions(f).filter((q) => {
-    const a = attempts[q.id];
-    if (f.status === 'new') return !a;
-    if (f.status === 'correct') return a?.last;
-    if (f.status === 'incorrect') return a && !a.last;
-    return true;
-  }), [f, attempts]);
-
-  const counts = useMemo(() => {
-    const c = {};
-    for (const q of allQuestions()) {
-      if (f.region !== 'all' && q.region !== f.region) continue;
-      c[q.skill] = (c[q.skill] || 0) + 1;
-    }
-    return c;
-  }, [f.region]);
-
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const query = JSON.stringify([f, page]);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setError('');
+    api.post('/questions/page?page=' + page, f, { signal: ctrl.signal }).then(data => {
+      if (ctrl.signal.aborted) return;
+      if (page && !data.questions.length) { setPage(page - 1); return; }
+      cacheQuestions(data.questions);
+      setResult({ ...data, query });
+    }).catch(e => { if (!ctrl.signal.aborted) setError(e.message); });
+    return () => ctrl.abort();
+  }, [query, f, page, attempts, retry]);
+  const current = result?.query === query ? result : null;
+  const { questions: shown = [], counts = {}, total: matches = 0, bankTotal = 0 } = current || {};
   const domains = DOMAINS.filter((d) => f.section === 'all' || d.section === f.section);
   const skills = f.domain === 'all' ? [] : DOMAINS.find((d) => d.id === f.domain).skills;
-  const shown = list.slice(page * PAGE, page * PAGE + PAGE);
-  const openIdx = open ? list.findIndex((q) => q.id === open) : -1;
+  const nextQuestion = async () => {
+    const index = shown.findIndex(q => q.id === open);
+    const id = shown[index + 1]?.id || current?.nextId;
+    if (!id || id === open) return setOpen(null);
+    try {
+      await loadQuestions([id]);
+      if (index === shown.length - 1) setPage((page + 1) * PAGE < matches ? page + 1 : 0);
+      setOpen(id);
+    } catch (e) { setOpen(null); setError(e.message); }
+  };
 
   const practiceThese = () => {
-    const qids = [...list].sort(() => Math.random() - 0.5).slice(0, 15).map((q) => q.id);
     const title = f.skill !== 'all' ? skillIndex[f.skill].name : f.domain !== 'all' ? DOMAINS.find((d) => d.id === f.domain).name : 'Question bank set';
     const titleT = t(title);
-    const id = createSession({ title: `${titleT} · ${qids.length} ${t.n(qids.length, 'question')}`, section: f.section, minutes: null }, qids);
-    go('test/' + id);
+    return launch(titleT, filteredSet(f, 15), { section: f.section });
   };
 
   return (
@@ -97,15 +105,15 @@ export default function QuestionBank() {
       <div className="page-head">
         <div>
           <p className="eyebrow">{t("Question bank")}</p>
-          <h1 className="title">{allQuestions().length.toLocaleString(t.locale)} {t.n(allQuestions().length, 'question')}</h1>
+          <h1 className="title">{bankTotal.toLocaleString(t.locale)} {t.n(bankTotal, 'question')}</h1>
           <p className="subtitle">{t("Every digital SAT domain and skill, with instant checking and explanations.")}</p>
         </div>
       </div>
 
       <div className="grid g4" style={{ marginBottom: 24 }}>
         {DOMAINS.map((d) => {
-          const total = d.skills.reduce((a, s) => a + (counts[s.id] || 0), 0);
-          const done = Object.keys(attempts).filter((id) => skillIndex[id.replace(/-\d+$/, '')]?.domain === d.id).length;
+          const total = current?.domains[d.id] || 0;
+          const done = current?.done[d.id] || 0;
           return (
             <button key={d.id} className={`card qcard ${f.domain === d.id ? 'accent' : ''}`} style={{ textAlign: 'left' }} onClick={() => { setF((p) => ({ ...p, section: d.section, domain: d.id, skill: 'all' })); setPage(0); }}>
               <div className="stat-label" style={{ color: 'var(--accent)' }}>{t(d.section === 'rw' ? 'Reading & Writing' : 'Math')}</div>
@@ -151,12 +159,14 @@ export default function QuestionBank() {
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <div className="muted" style={{ color: 'var(--text-2)' }}>{t('{n} matching questions', { n: list.length })}</div>
-        <button className="btn btn-primary btn-sm" disabled={!list.length} onClick={practiceThese}>{t("Practice 15 from this set")}</button>
+        <div className="muted" style={{ color: 'var(--text-2)' }}>{t('{n} matching questions', { n: matches })}</div>
+        <button className="btn btn-primary btn-sm" disabled={!matches} onClick={practiceThese}>{t("Practice 15 from this set")}</button>
       </div>
 
       <div className="card">
-        {shown.length === 0 && <div className="empty"><h3>{t("No questions match")}</h3><p>{t("Try clearing a filter.")}</p></div>}
+        {error && <button className="btn btn-ghost" onClick={() => setRetry(n => n + 1)}>{t(error)} · {t('Try again')}</button>}
+        {!current && !error && <div className="spinner" />}
+        {current && shown.length === 0 && <div className="empty"><h3>{t("No questions match")}</h3><p>{t("Try clearing a filter.")}</p></div>}
         {shown.map((q) => {
           const a = attempts[q.id];
           return (
@@ -172,17 +182,17 @@ export default function QuestionBank() {
           );
         })}
       </div>
-      {list.length > PAGE && (
+      {matches > PAGE && (
         <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: 16, alignItems: 'center' }}>
           <button className="btn btn-ghost btn-sm" disabled={page === 0} onClick={() => setPage(page - 1)}>{t("Previous")}</button>
-          <span style={{ fontSize: 13, color: 'var(--text-2)' }}>{t('Page {i} of {n}', { i: page + 1, n: Math.ceil(list.length / PAGE) })}</span>
-          <button className="btn btn-ghost btn-sm" disabled={(page + 1) * PAGE >= list.length} onClick={() => setPage(page + 1)}>{t("Next")}</button>
+          <span style={{ fontSize: 13, color: 'var(--text-2)' }}>{t('Page {i} of {n}', { i: page + 1, n: Math.ceil(matches / PAGE) })}</span>
+          <button className="btn btn-ghost btn-sm" disabled={(page + 1) * PAGE >= matches} onClick={() => setPage(page + 1)}>{t("Next")}</button>
         </div>
       )}
 
       {open && getQuestion(open) && (
         <QuestionModal q={getQuestion(open)} onClose={() => setOpen(null)}
-          onNext={() => { const next = list[(openIdx + 1) % list.length] || list[0]; setOpen(next && next.id !== open ? next.id : null); }} />
+          onNext={nextQuestion} />
       )}
     </div>
   );

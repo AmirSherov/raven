@@ -490,3 +490,18 @@ def test_inline_system_and_rate_limit_cooldown(monkeypatch):
     asyncio.run(ask())  # KiloCode is cooling down: the fallback goes first, no time lost on retries
     assert [b["provider"] for b in sent] == ["Yqcloud"]
     ai._cooldown.clear()
+
+
+def test_optional_personalization(client, monkeypatch):
+    seen = []
+    monkeypatch.setattr(ai, "configured", lambda: [ai.Provider("g4f", "Free", "secret", ("auto",), "http://x")])
+    monkeypatch.setattr(ai, "stream_answer", _script("Practice math.", "Try a drill.", seen=seen))
+    h = auth(register(client, "privacy@example.com", name="Private Name"))
+    cid = client.post("/api/tutor/chats", headers=h, json={"mode": "explain"}).json()["id"]
+    for enabled in [False, True]:
+        client.patch("/api/me", headers=h, json={"tutorContext": enabled, "goal": 1490})
+        response = client.post(f"/api/tutor/chats/{cid}/messages", headers=h, json={"text": "What SAT skill should I study?"})
+        assert response.status_code == 200
+        system = seen[-1][1]
+        assert ("SAT goal: 1490" in system) == enabled
+        assert "privacy@example.com" not in system and "Private Name" not in system

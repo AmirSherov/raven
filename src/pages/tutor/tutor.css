@@ -210,3 +210,6 @@
   .tu-item-more { opacity: 1; }
   .tu-jump { bottom: 130px; }
 }
+
+.tu-personal { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+.tu-personal span { flex-basis: 100%; font-size: 14px; color: var(--text-2); margin-bottom: 4px; }

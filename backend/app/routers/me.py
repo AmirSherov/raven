@@ -1,7 +1,7 @@
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Request, Depends, File, HTTPException, Response, UploadFile
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
@@ -26,13 +26,13 @@ def me(user: User = Depends(current_user)):
 
 
 @router.get("/state")
-def state(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def state(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Everything the app needs after sign-in: profile, attempts, mistakes, sessions, activity, tutor chat."""
     from ..services.exams import active
     lock = active(db, user.id)
     if lock:
         return {"user": user_out(user), "activeExam": {"id": lock[0].id, "status": lock[1].status}}
-    return full_state(db, user)
+    return full_state(db, user, request.headers.get("x-timezone", "UTC")[:80])
 
 
 @router.patch("", response_model=UserOut)
@@ -41,7 +41,7 @@ def update_me(body: ProfileUpdate, user: User = Depends(current_user), db: Sessi
     if "name" in sent and body.name is not None:
         user.name = " ".join(body.name.split()) or user.name
     p = user.profile
-    for field in ("goal", "region", "lang", "daily_goal"):
+    for field in ("goal", "region", "lang", "daily_goal", "tutor_context", "score_collapsed"):
         if field in sent and getattr(body, field) is not None:
             setattr(p, field, getattr(body, field))
     if "exam_date" in sent:

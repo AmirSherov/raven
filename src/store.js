@@ -1,15 +1,10 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api, ApiError, clearTokens, getTokens, setAuthLostHandler, setTokens, TOKENS_STORAGE_KEY } from './api';
-import { getQuestion, setQuestions } from './data/bank';
+import { getQuestion, setQuestions, cacheQuestions } from './data/bank';
 import { refreshOverview } from './pages/classes/classesState';
 
-// ---------------------------------------------------------------------------
-// Client state mirrors the server database. Every change is applied locally first (instant UI) and then
-// written to the API through a serial queue, so the order of writes is preserved and nothing is lost on a
-// flaky connection. The server re-grades answers and tests; it is the source of truth.
-// ---------------------------------------------------------------------------
-
-const today = () => new Date().toISOString().slice(0, 10);
+// The server owns grades, practice selection and progress. Debounce edits while
+// the tab is open. Only locale, appearance and the sign-in marker survive locally.
 const LANG_KEY = 'raven-lang';
 const THEME_KEY = 'raven-theme';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -35,6 +30,31 @@ const EMPTY = () => ({
 });
 
 let state = EMPTY();
+
+// Broadcast only invalidations. Each tab fetches its own authenticated snapshot.
+const changes = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('raven-progress') : null;
+const announce = () => {
+  if (state.user) changes?.postMessage({ user: state.user.id });
+};
+let refreshTimer;
+function refreshAfterChange() {
+  clearTimeout(refreshTimer);
+  const epoch = accountEpoch;
+  refreshTimer = setTimeout(() => {
+    if (epoch !== accountEpoch || state.phase !== 'ready' || state.activeExam) return;
+    if (/^#\/(test|retry|exam)\//.test(location.hash)) return;
+    if (running || keyed.size) return refreshAfterChange();
+    resync();
+  }, 450);
+}
+changes?.addEventListener('message', ({ data }) => {
+  if (state.user && data?.user === state.user.id) refreshAfterChange();
+});
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (hiddenAt && Date.now() - hiddenAt > 60000) refreshAfterChange();
+});
 const listeners = new Set();
 
 function set(updater) {
@@ -61,7 +81,13 @@ async function runTask(task) {
   const epoch = accountEpoch;
   for (let attempt = 0; ; attempt++) {
     if (epoch !== accountEpoch) return;
-    try { await task(); if (epoch !== accountEpoch) return; setSync({ error: null }); return; }
+    try {
+      await task();
+      if (epoch !== accountEpoch) return;
+      if (task !== fetchState) announce();
+      setSync({ error: null });
+      return;
+    }
     catch (e) {
       if (epoch !== accountEpoch) return;
       if (e instanceof ApiError && e.status === 0 && attempt < 6) { setSync({ error: 'offline' }); await sleep(Math.min(1000 * 2 ** attempt, 15000)); continue; }
@@ -127,7 +153,7 @@ function applyServerState(data) {
   const u = data.user;
   if (data.activeExam) setQuestions([]);
   set((s) => ({
-    ...s, phase: 'ready', activeExam: data.activeExam || null,
+    ...s, learning: data.learning, phase: 'ready', activeExam: data.activeExam || null,
     user: { id: u.id, email: u.email, name: u.name, role: u.role, avatarUrl: u.avatarUrl, createdAt: u.createdAt },
     profile: profileFromUser(u, s.profile),
     attempts: data.attempts || {}, mistakes: data.mistakes || {}, sessions: data.sessions || [], activity: data.activity || [], bookmarks: data.bookmarks || {},
@@ -138,12 +164,36 @@ function applyServerState(data) {
 
 function profileFromUser(u, prev) {
   const p = u.profile;
-  return { name: u.name, goal: p.goal, examDate: p.examDate || prev.examDate || defaultExamDate(), region: p.region, lang: p.lang, theme: p.theme || undefined, dailyGoal: p.dailyGoal || 20, tutorMode: p.tutorMode, tutorProvider: p.tutorProvider, onboardingDraft: p.onboardingDraft, onboarded: p.onboarded !== false };
+  return { name: u.name, goal: p.goal, examDate: p.examDate || prev.examDate || defaultExamDate(), region: p.region, lang: p.lang, theme: p.theme || undefined, dailyGoal: p.dailyGoal || 20, scoreCollapsed: p.scoreCollapsed, tutorContext: p.tutorContext, tutorMode: p.tutorMode, tutorProvider: p.tutorProvider, onboardingDraft: p.onboardingDraft, onboarded: p.onboarded !== false };
 }
 
-async function loadBank() {
-  const data = await api.get('/questions');
-  setQuestions(data.questions);
+export async function loadQuestions(ids) {
+  const missing = [...new Set(ids)].filter(id => id && !getQuestion(id));
+  const epoch = accountEpoch;
+  for (let i = 0; i < missing.length; i += 500) {
+    const { questions } = await api.post('/questions/batch', missing.slice(i, i + 500));
+    if (accountEpoch !== epoch || state.activeExam) return;
+    cacheQuestions(questions);
+  }
+}
+
+export function useQuestions(ids) {
+  const key = JSON.stringify(ids);
+  const [, render] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const wanted = JSON.parse(key);
+    if (wanted.some(id => !getQuestion(id))) {
+      loadQuestions(wanted).then(() => { if (active) render(n => n + 1); }).catch(() => {});
+    }
+    return () => { active = false; };
+  }, [key]);
+  return ids.map(getQuestion).filter(Boolean);
+}
+
+async function hydrate(data) {
+  if (data.activeExam) return;
+  await loadQuestions([...data.sessions.flatMap(s => s.qids), ...Object.keys(data.bookmarks), ...Object.keys(data.mistakes)]);
 }
 
 async function bootstrap() {
@@ -151,19 +201,23 @@ async function bootstrap() {
   const data = await api.get('/me/state');
   if (epoch !== accountEpoch) return;
   if (data.activeExam) return applyServerState(data);
-  await loadBank();
+  await hydrate(data);
   if (epoch === accountEpoch) applyServerState(data);
 }
 
 // Reload the server's view once all pending writes are done (never overwrite unsent local edits).
 export function resync() {
   if (state.phase !== 'ready') return;
-  enqueue(fetchState);
+  if (!queue.includes(fetchState)) enqueue(fetchState);
 }
 
 async function fetchState() {
+  const epoch = accountEpoch;
   const data = await api.get('/me/state');
-  if (!keyed.size && !queue.length) applyServerState(data);
+  if (!keyed.size && !queue.length) {
+    await hydrate(data);
+    if (epoch === accountEpoch && !keyed.size && !queue.length) applyServerState(data);
+  }
 }
 
 function toAnon() {
@@ -236,6 +290,8 @@ export async function saveSettings(body) {
   lsSet(LANG_KEY, profile.lang);
   lsSet(THEME_KEY, profile.theme);
   set({ profile, user: { ...state.user, name: user.name } });
+  announce();
+  if ('examDate' in body || 'dailyGoal' in body) resync();
 }
 
 export async function changePassword(currentPassword, newPassword) {
@@ -271,11 +327,12 @@ export function updateProfile(patch) {
   schedule('profile', async () => {
     const body = {};
     for (const k of ['goal', 'examDate', 'region', 'lang', 'dailyGoal']) if (k in d && d[k]) body[k] = d[k];
-    for (const k of ['tutorMode', 'tutorProvider', 'onboardingDraft']) if (k in d) body[k] = d[k];
+    for (const k of ['tutorMode', 'tutorProvider', 'onboardingDraft', 'scoreCollapsed']) if (k in d) body[k] = d[k];
     if ('theme' in d) body.theme = d.theme || null;
     if ('onboarded' in d) body.onboarded = !!d.onboarded;
     if ('name' in d && d.name.trim()) body.name = d.name.trim();
     if (Object.keys(body).length) await api.patch('/me', body);
+    if ('examDate' in body || 'dailyGoal' in body) resync();
   }, 600);
 }
 
@@ -289,34 +346,32 @@ export function applyTheme(theme) {
 }
 
 // ---------- practice ledger ----------
-function markActive(s) {
-  const t = today();
-  return s.activity.includes(t) ? s.activity : [...s.activity, t].slice(-400);
-}
-
 export async function recordAnswer(qid, response) {
   const { correct, attempt, mistake } = await api.post('/progress/answer?ledger=true', { questionId: qid, response: response ?? null });
   set((s) => {
     const mistakes = { ...s.mistakes };
     if (mistake) mistakes[qid] = mistake;
     else delete mistakes[qid];
-    const day = new Date(attempt.lastAt).toISOString().slice(0, 10);
-    const activity = s.activity.includes(day) ? s.activity : [...s.activity, day].slice(-400);
-    return { ...s, attempts: { ...s.attempts, [qid]: attempt }, mistakes, activity };
+    return { ...s, attempts: { ...s.attempts, [qid]: attempt }, mistakes };
   });
+  resync();
+  announce();
   return correct;
 }
 
 // ---------- sessions ----------
-const newId = () => 's' + [...crypto.getRandomValues(new Uint8Array(7))].map((b) => b.toString(16).padStart(2, '0')).join('');
-
-export function createSession(config, qids) {
-  const id = newId();
-  const now = Date.now();
-  const session = { id, config, qids, answers: {}, flagged: [], eliminated: {}, times: {}, current: 0, elapsed: 0, status: 'in_progress', stage: null, score: null, startedAt: now, updatedAt: now };
-  set((s) => ({ ...s, sessions: [session, ...s.sessions].slice(0, 200), activity: markActive(s) }));
-  enqueue(() => api.post('/sessions', { id, config, qids }));
-  return id;
+// Only a successfully persisted session can enter the runner.
+export async function createSession(config, source, autoMinutes = false) {
+  const epoch = accountEpoch;
+  await flushWrites();
+  if (epoch !== accountEpoch) return null;
+  const input = Array.isArray(source) ? { qids: source } : { selection: source };
+  const session = await api.post('/sessions', { config, ...input, autoMinutes });
+  await loadQuestions(session.qids);
+  if (epoch !== accountEpoch) return null;
+  set(s => ({ ...s, sessions: [session, ...s.sessions].slice(0, 200) }));
+  announce();
+  return session.id;
 }
 
 const mapSession = (id, fn) => set((s) => ({ ...s, sessions: s.sessions.map((x) => (x.id === id ? fn(x) : x)) }));
@@ -374,7 +429,7 @@ export function toggleEliminated(id, qid, i) {
 
 export function deleteSession(id) {
   set((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== id) }));
-  enqueue(() => api.del('/sessions/' + id));
+  enqueue(async () => { await api.del('/sessions/' + id); resync(); });
 }
 
 // Wait for pending answers and display only the grade returned by the server.
@@ -387,6 +442,7 @@ export async function finishSession(id, { stage } = {}) {
   if (!session || session.status === 'done') return;
   const done = await api.post(`/sessions/${id}/finish`, { elapsed: session.elapsed, stage });
   mapSession(id, () => done);
+  announce();
   resync();
   if (session.config.assignmentId) refreshOverview(true);
 }
@@ -396,6 +452,7 @@ export async function resetAll() {
   await flushWrites();
   if (accountEpoch !== epoch) return;
   await api.del('/me/progress');
+  announce();
   set((s) => ({ ...s, attempts: {}, mistakes: {}, sessions: [], activity: [] }));
   resync();
 }
@@ -417,118 +474,9 @@ export function setBookmarkNote(qid, note) {
   schedule('bm:' + qid, () => api.put('/bookmarks/' + encodeURIComponent(qid), { note: (state.bookmarks[qid]?.note || '').slice(0, 4000) }), 700);
 }
 
-// ---------- derived ----------
-const DAY_MS = 86400000;
-const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
-
-/** Distinct questions answered since local midnight (bank checks and finished tests). */
-export function answeredToday(attempts) {
-  const from = startOfToday();
-  let n = 0;
-  for (const a of Object.values(attempts)) if (a.lastAt >= from) n++;
-  return n;
-}
-
-/** Answers per day for the last `days` days (oldest first), from the per-question ledger. */
-export function answersByDay(attempts, days = 14) {
-  const from = startOfToday() - (days - 1) * DAY_MS;
-  const out = Array.from({ length: days }, (_, i) => ({ day: from + i * DAY_MS, n: 0 }));
-  for (const a of Object.values(attempts)) {
-    if (!a.lastAt || a.lastAt < from) continue;
-    const i = Math.floor((a.lastAt - from) / DAY_MS);
-    if (out[i]) out[i].n++;
-  }
-  return out;
-}
-
-const DIFF_W = { easy: 0.8, medium: 1, hard: 1.25 };
-
-/**
- * Predicted SAT score with an honest range. Blends recent full/half tests with bank accuracy
- * (difficulty-weighted); the range narrows as evidence grows.
- */
-export function estimateScore(attempts, sessions) {
-  const sec = { rw: { w: 0, c: 0, n: 0 }, math: { w: 0, c: 0, n: 0 } };
-  for (const [qid, a] of Object.entries(attempts)) {
-    const q = getQuestion(qid) || a.examMeta; if (!q) continue;
-    const w = DIFF_W[q.difficulty] || 1;
-    const p = sec[q.section]; p.w += w; p.n += 1; if (a.last) p.c += w;
-  }
-  const fromBank = (p) => (p.n >= 5 ? 200 + 600 * Math.min(1, p.c / p.w) : null);
-  const tests = sessions.filter((x) => x.status === 'done' && x.score && x.config.mode !== 'retry' && x.qids.length >= 20)
-    .sort((a, b) => b.finishedAt - a.finishedAt).slice(0, 3);
-  const testAvg = (k) => { const v = tests.map((x) => x.score[k]).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-  const part = (k) => {
-    const b = fromBank(sec[k]); const t = testAvg(k);
-    if (b == null && t == null) return null;
-    if (b == null) return t; if (t == null) return b;
-    return t * 0.6 + b * 0.4;
-  };
-  const rw = part('rw'), math = part('math');
-  if (rw == null && math == null) return null;
-  const round10 = (v) => Math.round(v / 10) * 10;
-  const r = round10(rw ?? math), m = round10(math ?? rw);
-  const evidence = sec.rw.n + sec.math.n + tests.length * 60;
-  const spread = Math.max(30, Math.round(140 - Math.sqrt(evidence) * 6) / 10 * 10);
-  const total = r + m;
-  return {
-    total, rw: rw == null ? null : r, math: math == null ? null : m,
-    low: Math.max(400, round10(total - spread)), high: Math.min(1600, round10(total + spread)),
-    evidence, tests: tests.length, partial: rw == null || math == null,
-  };
-}
-
-/** XP: 10 per correct answer, 3 per wrong one, 50 per finished test. Levels grow by 250 XP each. */
-export function xpOf(attempts, sessions) {
-  let xp = 0;
-  for (const a of Object.values(attempts)) xp += a.correctCount * 10 + (a.count - a.correctCount) * 3;
-  xp += sessions.filter((x) => x.status === 'done' && x.config.mode !== 'retry').length * 50;
-  const level = Math.floor(Math.sqrt(xp / 125)) + 1;
-  const base = 125 * (level - 1) ** 2, next = 125 * level ** 2;
-  return { xp, level, into: xp - base, need: next - base };
-}
-
-/** Mistakes at least a day old: due for a spaced second look (recall works best after a short gap). */
-export function dueMistakes(mistakes) {
-  const now = Date.now();
-  return Object.entries(mistakes).filter(([, m]) => now - m.at >= DAY_MS).map(([qid]) => qid);
-}
-
-export function streak(activity) {
-  const set1 = new Set(activity);
-  let n = 0;
-  const d = new Date();
-  if (!set1.has(d.toISOString().slice(0, 10))) d.setDate(d.getDate() - 1);
-  while (set1.has(d.toISOString().slice(0, 10))) { n++; d.setDate(d.getDate() - 1); }
-  return n;
-}
-
-export function bestStreak(activity) {
-  const days = [...new Set(activity)].sort();
-  let best = 0, cur = 0, prev = null;
-  for (const day of days) {
-    const t = new Date(day).getTime();
-    cur = prev !== null && t - prev === 86400000 ? cur + 1 : 1;
-    best = Math.max(best, cur); prev = t;
-  }
-  return best;
-}
-
+// Live preview for the unsaved onboarding date.
 export function daysUntil(dateStr) {
-  const t = new Date(dateStr + 'T00:00:00').getTime();
-  const now = new Date(); now.setHours(0, 0, 0, 0);
-  return Math.max(0, Math.round((t - now.getTime()) / 86400000));
-}
-
-// Skill-level accuracy across every attempted question.
-export function skillStats(attempts) {
-  const out = {};
-  for (const [qid, a] of Object.entries(attempts)) {
-    const q = getQuestion(qid) || a.examMeta; if (!q) continue;
-    const s = (out[q.skill] ||= { attempted: 0, correct: 0, answers: 0, correctAnswers: 0 });
-    s.attempted += 1;
-    if (a.last) s.correct += 1;
-    s.answers += a.count; s.correctAnswers += a.correctCount;
-  }
-  return out;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.max(0, Math.round((new Date(dateStr + 'T00:00:00') - today) / 86400000));
 }

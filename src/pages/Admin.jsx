@@ -1,3 +1,4 @@
+import { go, useRoute } from '../router';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import { useStore } from '../store';
@@ -339,8 +340,9 @@ function Waitlist() {
 }
 
 export default function Admin() {
-  const [tab, setTab] = useState(() => sessionStorage.getItem('raven-admin-tab') || 'overview');
-  useEffect(() => { try { sessionStorage.setItem('raven-admin-tab', tab); } catch { /* ignore */ } }, [tab]);
+  const requested = useRoute().query.get('tab');
+  const tab = ['users', 'questions', 'waitlist'].includes(requested) ? requested : 'overview';
+  const setTab = value => go('admin?tab=' + value);
   return (
     <div className="page">
       <div className="page-head">

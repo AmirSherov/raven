@@ -1,14 +1,14 @@
 import { Pace, Similar } from '../components/PracticeInsights';
 import Coach from '../components/Coach';
-import { useStore, createSession } from '../store';
-import { getQuestion, isCorrect } from '../data/bank';
+import { launch } from '../practice';
+import { useStore } from '../store';
+import { getQuestion } from '../data/bank';
 import { skillIndex } from '../data/taxonomy';
 import { go } from '../router';
 import { useT } from '../i18n';
 
 export function startSecondChance(qids, prev, title, extra = {}) {
-  const id = createSession({ mode: 'retry', title, prev, ...extra }, qids);
-  go('retry/' + id);
+  return launch(title, qids, { mode: 'retry', prev, ...extra });
 }
 
 export const fmtSecs = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : `${Math.round(s)}s`);
@@ -43,24 +43,18 @@ export default function Results({ id }) {
   const session = useStore((s) => s.sessions.find((x) => x.id === id));
   const onboarded = useStore((s) => s.profile.onboarded);
   if (session?.config?.mode === 'diagnostic' && !onboarded) { go('onboarding'); return null; }
+  if (session?.config.mode === 'homework' && session.status === 'done' && !session.config.reveal) return <HiddenResults session={session} />;
   if (!session || !session.score) return <div className="page"><div className="empty"><h3>{t('Results not found')}</h3><button className="btn btn-primary" onClick={() => go('practice')}>{t('Back to practice')}</button></div></div>;
   const { score } = session;
   const hw = session.config.mode === 'homework';
-  if (hw && session.config.reveal === false) return <HiddenResults session={session} />;
+
   const rows = session.qids.map((qid, i) => {
     const q = getQuestion(qid);
-    return { i, q, resp: session.answers[qid], ok: q && isCorrect(q, session.answers[qid]) };
+    return { i, q, resp: session.answers[qid], ok: session.grades[qid] };
   }).filter((r) => r.q);
   const wrong = rows.filter((r) => !r.ok);
-  const counts = {};
-  for (const r of rows) {
-    const key = t(skillIndex[r.q.skill].name);
-    const v = (counts[key] ||= { correct: 0, total: 0, omitted: 0 });
-    v.total++;
-    if (r.ok) v.correct++;
-    if (r.resp == null || r.resp === '') v.omitted++;
-  }
-  const summary = Object.entries(counts).map(([key, v]) => key + ' ' + v.correct + '/' + v.total + ' (' + t('Omitted') + ' ' + v.omitted + ')').join(', ');
+  const summary = Object.entries(session.skillSummary).map(([id, v]) =>
+    t(skillIndex[id]?.name || id) + ' ' + v.correct + '/' + v.total + ' (' + t('Omitted') + ' ' + v.omitted + ')').join(', ');
   const mins = Math.round((session.elapsed || 0) / 60);
 
   return (
@@ -86,13 +80,13 @@ export default function Results({ id }) {
         <div className="grid g2">
           <div className="card">
             <div className="stat-label">{t('Accuracy')}</div>
-            <div className="stat-value">{Math.round(100 * score.correct / score.count)}%</div>
+            <div className="stat-value">{session.accuracy}%</div>
             <div className="muted">{score.correct} / {score.count} {t('Correct')}</div>
           </div>
           <div className="card">
             <h3>{t('Skills')}</h3>
-            {Object.entries(counts).map(([skill, v]) => <div className="row" key={skill}>
-              <div className="grow">{skill}</div><b>{v.correct}/{v.total}</b>
+            {Object.entries(session.skillSummary).map(([skill, v]) => <div className="row" key={skill}>
+              <div className="grow">{t(skillIndex[skill]?.name || skill)}</div><b>{v.correct}/{v.total}</b>
             </div>)}
           </div>
         </div>
@@ -119,7 +113,7 @@ export default function Results({ id }) {
         </div>
       </div>}
 
-      <Pace sessions={[session]} single />
+      <Pace data={session.pace} single />
       {wrong.length > 0 && (
         <div className="card accent" style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
           <div style={{ flex: 1, minWidth: 220 }}>

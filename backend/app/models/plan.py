@@ -14,6 +14,7 @@ class StudyPlan(Base):
     # {"days": [0..6], "minutesPerDay": int, "intensity": light|steady|intense, "testEvery": 1|2|4,
     #  "focus": balanced|rw|math, "reminderTime": "HH:MM" | null}
     settings: Mapped[dict] = mapped_column(JSON, default=dict)
+    reminded_on: Mapped[date | None] = mapped_column(Date)
     generated_on: Mapped[date | None] = mapped_column(Date)  # last day the plan was (re)built
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)

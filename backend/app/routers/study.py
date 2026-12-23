@@ -7,14 +7,16 @@ from sqlalchemy.orm import Session
 from ..database import get_db, utcnow
 from ..schemas.base import ms
 from ..deps import current_user
-from ..models import Attempt, Mistake, Bookmark, Question, SessionQuestion, TestSession, User
+from ..models import Assignment, Group, GroupMember, Attempt, Mistake, Bookmark, Question, SessionQuestion, TestSession, User
 from ..schemas.study import BookmarkIn, AnswerIn, AnswerOut, SessionCreate, SessionFinish, SessionPatch, SessionQuestionPatch
 from ..services.grading import is_correct, normalize_response, score_session
 from ..services.progress import mark_active, record_answer
-from ..services.serialize import SESSION_LIMIT, session_out
+from ..services.serialize import SESSION_LIMIT, session_detail
+from ..services.questions import catalog
+from ..services.practice import pick, ledger
 from ..services.sessions import new_session_id
 from ..services.plan import complete_from_session
-from ..services.homework import record_attempt
+from ..services.homework import assigned_to, record_attempt, reveal_answers
 
 router = APIRouter(prefix="/api", tags=["study"])
 
@@ -48,17 +50,36 @@ def answer(body: AnswerIn, ledger: bool = False, user: User = Depends(current_us
 def create_session(body: SessionCreate, user: User = Depends(current_user), db: Session = Depends(get_db)):
     if len(json.dumps(body.config)) > 4000:
         raise HTTPException(422, "Config is too large")
-    qids = list(dict.fromkeys(body.qids))
-    found = set(db.scalars(select(Question.id).where(Question.id.in_(qids), Question.is_active)))
-    qids = [q for q in qids if q in found]
+    bank, forms = catalog(db)
+    qids = (pick(bank, forms, ledger(db, user.id), body.selection)
+            if body.selection else list(dict.fromkeys(body.qids)))
+    if "assignmentId" in body.config or body.config.get("mode") == "homework":
+        aid = body.config.get("assignmentId")
+        assignment = db.get(Assignment, aid) if type(aid) is int else None
+        if (not assignment or not assignment.practice or not assigned_to(assignment, user.id)
+                or not db.get(GroupMember, (assignment.group_id, user.id))
+                or db.get(Group, assignment.group_id).is_archived):
+            raise HTTPException(404, "Assignment not found")
+        qids = assignment.practice["qids"]
+        if any(q not in bank for q in qids):
+            raise HTTPException(409, "Assignment needs an update")
+        minutes = assignment.practice.get("minutes")
+        body.config = dict(mode="homework", assignmentId=aid, groupId=assignment.group_id,
+                           title=assignment.title, minutes=minutes, timed=bool(minutes),
+                           reveal=reveal_answers(assignment))
+        if assignment.practice.get("kind") in ("full", "half"):
+            body.config["section"] = "full"
+    qids = [q for q in qids if q in bank]
     if not qids:
         raise HTTPException(422, "No valid questions")
+    if body.auto_minutes and body.config.get("mode") != "homework":
+        body.config["minutes"] = max(1, (sum(16 if bank[q]["section"] == "math" else 12 for q in qids) + 5) // 10)
     sid = body.id or new_session_id()
     existing = db.get(TestSession, sid)
     if existing:  # a retried request must not create a duplicate
         if existing.user_id != user.id:
             raise HTTPException(409, "Session id already in use")
-        return session_out(existing)
+        return session_detail(db, existing)
     s = TestSession(id=sid, user_id=user.id, config=body.config)
     s.items = [SessionQuestion(question_id=q, position=i) for i, q in enumerate(qids)]
     db.add(s)
@@ -72,12 +93,12 @@ def create_session(body: SessionCreate, user: User = Depends(current_user), db: 
         db.execute(delete(SessionQuestion).where(SessionQuestion.session_id.in_(old)))
         db.execute(delete(TestSession).where(TestSession.id.in_(old)))
     db.commit()
-    return session_out(s)
+    return session_detail(db, s)
 
 
 @router.get("/sessions/{sid}")
 def read_session(sid: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return session_out(get_session_or_404(db, user, sid))
+    return session_detail(db, get_session_or_404(db, user, sid))
 
 
 @router.patch("/sessions/{sid}")
@@ -140,7 +161,7 @@ def finish_session(sid: str, body: SessionFinish | None = None, user: User = Dep
     ).values(status="done"))
     if not changed.rowcount:
         db.refresh(s)
-        return session_out(s)
+        return session_detail(db, s)
     if body.stage:
         s.stage = body.stage
     if body.elapsed is not None:
@@ -156,7 +177,7 @@ def finish_session(sid: str, body: SessionFinish | None = None, user: User = Dep
     if isinstance(s.config, dict) and s.config.get("planTaskId") is not None:
         complete_from_session(db, user, s.config.get("planTaskId"), s.id, sum(1 for q, r in pairs if is_correct(q, r)), len(pairs))
     db.commit()
-    return session_out(s)
+    return session_detail(db, s)
 
 
 # =====================================================================  bookmarks

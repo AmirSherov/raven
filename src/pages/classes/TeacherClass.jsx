@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api } from '../../api';
-import { go } from '../../router';
+import { go, useRoute } from '../../router';
 import { useT } from '../../i18n';
 import ExamsTab from '../exams/ExamsTab';
 import GroupForm from './GroupForm';
@@ -48,8 +48,9 @@ function Settings({ gid, group, reload }) {
 export default function TeacherClass({ id }) {
   const t = useT();
   const gid = Number(id);
-  const [tab, setTab] = useState(() => sessionStorage.getItem('raven-class-tab') || 'homework');
-  useEffect(() => { try { sessionStorage.setItem('raven-class-tab', tab); } catch { /* ignore */ } }, [tab]);
+  const requested = useRoute().query.get('tab');
+  const tab = ['exams', 'gradebook', 'attendance', 'insights', 'students', 'lessons', 'settings'].includes(requested) ? requested : 'homework';
+  const setTab = value => go('classes/' + gid + '?tab=' + value);
   const { data: g, error, reload, loading } = useAsync(() => api.get(`/groups/${gid}`), [gid]);
   const [report, setReport] = useState(null);
   const [preset, setPreset] = useState(null);

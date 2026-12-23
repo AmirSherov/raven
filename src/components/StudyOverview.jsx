@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { DOMAINS } from '../data/taxonomy';
 import { subjects } from '../subjects';
-import { filteredQids, launch } from '../practice';
+import { filteredSet, launch } from '../practice';
 import { todayIso } from '../planState';
 
 export function SkillMap({ stats }) {
@@ -20,7 +20,7 @@ export function SkillMap({ stats }) {
       <div key={d.id}><h4>{t(d.name)}</h4>
         {d.skills.map(skill => {
           const v = stats[skill.id];
-          const pct = v?.attempted ? Math.round(100 * v.correct / v.attempted) : null;
+          const pct = v?.pct ?? null;
           const open = selected === skill.id;
           return <div key={skill.id}>
             <button className="mastery-tile" aria-expanded={open} onClick={() => select(open ? null : skill.id)}>
@@ -30,7 +30,7 @@ export function SkillMap({ stats }) {
             {open && <div className="mastery-detail">
               <span>{v ? t('Correct') + ' · ' + v.correct + '/' + v.attempted : t('Not started')}</span>
               <button className="btn btn-primary btn-sm" onClick={() =>
-                launch(t(skill.name), filteredQids({ skill: skill.id }, 5), { mode: 'skill', timed: false })}>{t('Practice five')}</button>
+                launch(t(skill.name), filteredSet({ skill: skill.id }, 5), { mode: 'skill', timed: false })}>{t('Practice five')}</button>
             </div>}
           </div>;
         })}
@@ -40,7 +40,7 @@ export function SkillMap({ stats }) {
 
 const dateKey = date => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
 
-export function Calendar({ attempts, activity }) {
+export function Calendar({ byDay }) {
   const t = useT();
   const today = todayIso();
   const [selected, select] = useState(today);
@@ -57,12 +57,7 @@ export function Calendar({ attempts, activity }) {
     observer.observe(el);
     return () => observer.disconnect();
   }, [weeks]);
-  const counts = new Map(activity.map(day => [day, 0]));
-  for (const attempt of Object.values(attempts)) {
-    if (!attempt.lastAt) continue;
-    const day = dateKey(new Date(attempt.lastAt));
-    counts.set(day, (counts.get(day) || 0) + 1);
-  }
+  const counts = new Map(Object.entries(byDay));
   const end = new Date(today + 'T12:00:00');
   const offset = (end.getDay() + 6) % 7;
   const days = Array.from({ length: (weeks - 1) * 7 + offset + 1 }, (_, i) => {

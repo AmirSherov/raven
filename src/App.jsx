@@ -3,7 +3,7 @@ import { useRoute, go } from './router';
 import { useStore, resolveTheme, setTheme, applyTheme, updateProfile, logout, initAuth } from './store';
 import CommandPalette from './components/CommandPalette';
 import { Modal } from './components/Modal';
-import { launch, smartQids, startDiagnostic } from './practice';
+import { launch, smartSet, startDiagnostic } from './practice';
 import { useT } from './i18n';
 import { Icon } from './components/Icons';
 import Dashboard from './pages/Dashboard';
@@ -24,8 +24,8 @@ import Saved from './pages/Saved';
 import Onboarding from './pages/Onboarding';
 import StudyPlan from './pages/StudyPlan';
 import { refreshPlan, clearPlan, usePlan, tasksOn, todayIso } from './planState';
-import { estimateScore, daysUntil, streak as streakOf } from './store';
-import { percentileOf, ordinal } from './pages/Onboarding';
+
+import { ordinal } from './pages/Onboarding';
 import { useReminders } from './reminders';
 import Avatar from './components/Avatar';
 import { clearOverview, refreshOverview, useOverview } from './pages/classes/classesState';
@@ -70,16 +70,13 @@ const NAV = [
 
 // Phone tab bar: four main destinations + "More".
 const TABS = ['dashboard', 'plan', 'skills', 'practice'];
-const OPEN_KEY = 'raven-nav-open';
+
 
 // Sidebar score card: live estimate, percentile and the countdown — always visible, like a status bar.
 function ScoreMini({ collapsed, onToggle }) {
   const t = useT();
-  const attempts = useStore((s) => s.attempts);
-  const sessions = useStore((s) => s.sessions);
-  const profile = useStore((s) => s.profile);
-  const est = estimateScore(attempts, sessions);
-  const days = daysUntil(profile.examDate);
+  const profile = useStore(s => s.profile);
+  const { estimate: est, daysLeft: days } = useStore(s => s.learning);
   return (
     <div className="score-mini">
       <button className="score-mini-head" onClick={onToggle} aria-expanded={!collapsed}>
@@ -89,7 +86,7 @@ function ScoreMini({ collapsed, onToggle }) {
       {est ? (
         <button className="score-mini-body" onClick={() => go('analytics')}>
           <div className="score-mini-total"><b className="tnum">{est.total}</b><span className="muted">{t('Range {a}–{b}', { a: est.low, b: est.high })}</span></div>
-          <div className="score-mini-pct"><b className="tnum">{ordinal(t, percentileOf(est.total))}</b><small>{t('percentile')}</small></div>
+          <div className="score-mini-pct"><b className="tnum">{ordinal(t, est.percentile)}</b><small>{t('percentile')}</small></div>
           {!collapsed && <div className="score-mini-split"><div><small>R&amp;W</small><b className="tnum">{est.rw ?? '—'}</b></div><div><small>{t('Math')}</small><b className="tnum">{est.math ?? '—'}</b></div></div>}
         </button>
       ) : (
@@ -251,10 +248,7 @@ function Shell({ route }) {
   const t = useT();
   useReminders(plan.data, t);
   useEffect(() => { refreshPlan(true); return () => clearPlan(); }, [user.id]);
-  const cur = useStore((s) => streakOf(s.activity));
-  const [openGroups, setOpenGroups] = useState(() => { try { return JSON.parse(localStorage.getItem(OPEN_KEY)) || {}; } catch { return {}; } });
-  // openGroups[key] === true means collapsed.
-  const toggleGroup = (k) => setOpenGroups((o) => { const n = { ...o, [k]: !o[k] }; try { localStorage.setItem(OPEN_KEY, JSON.stringify(n)); } catch { /* ignore */ } return n; });
+  const cur = useStore((s) => s.learning.streak);
   const lang = profile.lang || 'en';
   useEffect(() => { setMore(false); setPalette(false); }, [route.name]);
 
@@ -269,7 +263,7 @@ function Shell({ route }) {
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   const commands = [
     ...navItemsAll.map((n) => ({ id: 'go-' + n.id, group: t('Go to'), label: t(n.label), icon: n.icon, run: () => go(n.id) })),
-    { id: 'smart', group: t('Actions'), label: t('Smart drill · 10 questions'), hint: t('weakest skills'), icon: Icon.bolt, keywords: 'practice drill adaptive', run: () => { if (!launch(t('Smart drill'), smartQids(10), { mode: 'smart' })) go('practice'); } },
+    { id: 'smart', group: t('Actions'), label: t('Smart drill · 10 questions'), hint: t('weakest skills'), icon: Icon.bolt, keywords: 'practice drill adaptive', run: () => launch(t('Smart drill'), smartSet(10), { mode: 'smart' }) },
     { id: 'full', group: t('Actions'), label: t('Start a full practice test'), icon: Icon.practice, run: () => go('practice') },
     { id: 'mist', group: t('Actions'), label: t('Review mistakes'), icon: Icon.refresh, run: () => go('mistakes') },
     { id: 'theme', group: t('Actions'), label: t(theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'), icon: theme === 'dark' ? Icon.sun : Icon.moon, run: () => setTheme(theme === 'dark' ? 'light' : 'dark') },
@@ -321,7 +315,7 @@ function Shell({ route }) {
               {items.map(navBtn)}
             </div>
           ))}
-          {user.role === 'student' && <ScoreMini collapsed={!!openGroups.score} onToggle={() => toggleGroup('score')} />}
+          {user.role === 'student' && <ScoreMini collapsed={profile.scoreCollapsed} onToggle={() => updateProfile({ scoreCollapsed: !profile.scoreCollapsed })} />}
         </div>
         <div className="sidebar-foot">
           {user.role === 'student' && (

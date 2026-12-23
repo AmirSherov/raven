@@ -127,7 +127,12 @@ def test_homework_reports(client, admin):
         "title": "Hidden", "practice": {"qids": qids[:2]}, "showAnswers": "due", "dueAt": "2099-01-01T00:00:00Z",
     }).json()
     assert h["practice"]["picked"] is True and h["practice"]["qids"] == qids[:2]
-    _run(client, s3, gid, h, right[:2])
+    hidden = _run(client, s3, gid, h, right[:2])
+    assert hidden["score"] is None and "grades" not in hidden
+    direct = client.get("/api/sessions/" + hidden["id"], headers=auth(s3)).json()
+    assert direct["score"] is None and "skillSummary" not in direct
+    snapshot = client.get("/api/me/state", headers=auth(s3)).json()
+    assert "grades" not in next(s for s in snapshot["sessions"] if s["id"] == hidden["id"])
     hid = client.get(f"/api/classes/{gid}/assignments/{h['id']}/attempts", headers=auth(s3)).json()
     assert hid["revealAnswers"] is False and hid["attempts"][0]["correct"] is None and "ok" not in hid["attempts"][0]["answers"][0]
 

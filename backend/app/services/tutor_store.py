@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..database import utcnow
+from .grading import is_correct
 from ..models import StudyTask, Attempt, Mistake, Question, Skill, TutorChat, TutorChatMessage, TutorMessage, User
 from ..schemas.base import ms
 
@@ -189,7 +190,7 @@ def question_context(db: Session, chat: TutorChat, user: User, mode: str, select
         mistake = db.get(Mistake, (user.id, q.id))
         given = mistake.response if mistake else None
     if given not in (None, "") and not private(str(given)):
-        ok = str(given).strip() == str(q.answer).strip()
+        ok = is_correct(q, given)
         lines.append(f"The student answered: {_letter(q, given)} ({'correct' if ok else 'incorrect'}).")
     lines.append("Do not ask the student to paste the question: you already have it.")
     return "\n".join(lines)
@@ -206,11 +207,18 @@ def student_context(db: Session, user: User) -> str:
         select(Skill.name, Question.domain_id, Question.section, func.count(), func.sum(correct))
         .select_from(Attempt).join(Question, Question.id == Attempt.question_id)
         .join(Skill, Skill.id == Question.skill_id).where(Attempt.user_id == user.id)
+        .where(Question.exam_only.is_not(True))
         .group_by(Skill.id, Skill.name, Question.domain_id, Question.section)
     ).all()
     if rows:
         bits.append("Latest answer per distinct question, correct/attempted by skill:")
-        for name, domain, section, n, c in rows:
+        # Bound context size and avoid inferring a weakness from one answer.
+        ranked = sorted((r for r in rows if r[3] >= 3), key=lambda r: (r[4] + 3) / (r[3] + 5))
+        if ranked:
+            bits.append("When asked what to study, prioritize the first skill below. Use the strongest as a bridge.")
+        else:
+            bits.append("Insufficient evidence to rank skills. Offer a short diagnostic if relevant.")
+        for name, domain, section, n, c in (ranked[:3] + ranked[-1:] if len(ranked) > 3 else ranked):
             subject = "Math" if section == "math" else "Writing" if domain in ("expression", "conventions") else "Reading"
             bits.append(f"{subject} / {name}: {c}/{n}.")
         now = utcnow()
@@ -218,7 +226,8 @@ def student_context(db: Session, user: User) -> str:
             end = now - timedelta(days=offset)
             count, hits = db.execute(
                 select(func.count(), func.sum(correct)).select_from(Attempt)
-                .where(Attempt.user_id == user.id, Attempt.last_at >= end - timedelta(days=7), Attempt.last_at < end)
+                .join(Question, Question.id == Attempt.question_id)
+                .where(Question.exam_only.is_not(True), Attempt.user_id == user.id, Attempt.last_at >= end - timedelta(days=7), Attempt.last_at < end)
             ).one()
             bits.append(f"{label} by latest answer date: {hits or 0}/{count}.")
     else:
@@ -229,7 +238,7 @@ def student_context(db: Session, user: User) -> str:
         .order_by(StudyTask.day, StudyTask.position).limit(4)
     ).all()
     if upcoming:
-        bits.append("Upcoming plan: " + ", ".join(f"{x.day} {x.title} ({x.minutes} min)" for x in upcoming))
+        bits.append("Upcoming plan: " + ", ".join(f"in {(x.day - date.today()).days} days: {x.kind}, {x.count} questions ({x.minutes} min)" for x in upcoming))
     bits.append("Personalize only when relevant. Treat fewer than 3 answers as limited evidence. "
                 "Never invent scores, trends, or schedule changes.")
     return " ".join(bits)

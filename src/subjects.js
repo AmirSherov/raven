@@ -8,9 +8,7 @@ export const subjects = [
 
 export function subjectStats(subject, stats) {
   const skills = DOMAINS.filter((d) => subject.domains.includes(d.id)).flatMap((d) => d.skills);
-  const attempted = skills.reduce((n, s) => n + (stats[s.id]?.attempted || 0), 0);
-  const correct = skills.reduce((n, s) => n + (stats[s.id]?.correct || 0), 0);
-  return { skills, attempted, pct: attempted ? Math.round(100 * correct / attempted) : null };
+  return { skills, attempted: 0, pct: null, ...stats[subject.id] };
 }
 
 // Available before a model responds, including when the gateway is offline.

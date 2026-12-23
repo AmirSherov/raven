@@ -52,7 +52,7 @@ export default function InProgress() {
               <div key={x.id} className="row">
                 <div className="grow">
                   <div className="ttl">{x.config.title}</div>
-                  <div style={{ fontSize: 13, color: 'var(--text-2)' }}>{t.dateTime(x.finishedAt)} · {t('{a}/{n} correct', { a: x.score?.correct, n: x.score?.count })}</div>
+                  <div style={{ fontSize: 13, color: 'var(--text-2)' }}>{t.dateTime(x.finishedAt)} · {x.score ? t('{a}/{n} correct', { a: x.score.correct, n: x.score.count }) : t('Homework submitted')}</div>
                 </div>
                 <div style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600 }} className="accent-text">{x.score?.total}</div>
                 <button className="btn btn-ghost btn-sm" onClick={() => go('results/' + x.id)}>{t('View')}</button>

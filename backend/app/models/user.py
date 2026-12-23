@@ -44,6 +44,8 @@ class StudentProfile(Base):
     theme: Mapped[str | None] = mapped_column(String(8))  # light | dark | None = follow device
     daily_goal: Mapped[int | None] = mapped_column(Integer)  # questions per day; None = default (20)
     onboarding_draft: Mapped[dict | None] = mapped_column(JSON)
+    score_collapsed: Mapped[bool | None] = mapped_column(Boolean)
+    tutor_context: Mapped[bool | None] = mapped_column(Boolean)
     tutor_mode: Mapped[str | None] = mapped_column(String(16))
     tutor_provider: Mapped[str | None] = mapped_column(String(24))
     onboarded_at: Mapped[datetime | None] = mapped_column(UTCDateTime)  # finished (or skipped) the first-run setup

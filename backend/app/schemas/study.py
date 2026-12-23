@@ -16,10 +16,37 @@ class AnswerOut(CamelModel):
     mistake: dict | None = None
 
 
+class PracticeFilters(CamelModel):
+    q: str = Field(default="", max_length=250)
+    section: Literal["all", "rw", "math"] = "all"
+    domain: str = Field(default="all", max_length=60)
+    domains: list[str] = Field(default_factory=list, max_length=16)
+    skill: str = Field(default="all", max_length=60)
+    source: str = Field(default="all", max_length=60)
+    difficulty: Literal["easy", "medium", "hard", "all"] = "all"
+    region: Literal["all", "US", "Asia"] = "all"
+    status: Literal["new", "correct", "incorrect", "all"] = "all"
+
+
+class PracticeSelection(CamelModel):
+    kind: Literal["smart", "filtered", "test", "form", "diagnostic", "similar"]
+    filters: PracticeFilters = Field(default_factory=PracticeFilters)
+    count: int = Field(default=10, ge=1, le=250)
+    rw_count: int = Field(default=0, ge=0, le=125)
+    math_count: int = Field(default=0, ge=0, le=125)
+    number: int = Field(default=1, ge=1, le=12)
+    question_id: str | None = Field(default=None, max_length=60)
+    exclude: list[str] = Field(default_factory=list, max_length=250)
+    descending: bool = False
+    relax: bool = False
+
+
 class SessionCreate(CamelModel):
+    selection: PracticeSelection | None = None
+    auto_minutes: bool = False
     id: str | None = Field(default=None, pattern=r"^s[0-9a-f]{14}$")  # client-chosen so the UI can open it instantly
     config: dict[str, Any]
-    qids: list[str] = Field(min_length=1, max_length=250)
+    qids: list[str] = Field(default_factory=list, max_length=250)
 
 
 class ModuleState(CamelModel):

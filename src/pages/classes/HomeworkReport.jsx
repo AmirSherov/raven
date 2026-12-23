@@ -5,7 +5,8 @@ import { useT } from '../../i18n';
 import Avatar from '../../components/Avatar';
 import { Modal } from '../../components/Modal';
 import { Icon } from '../../components/Icons';
-import { getQuestion, isCorrect } from '../../data/bank';
+import { useQuestions } from '../../store';
+import { getQuestion } from '../../data/bank';
 import { skillIndex } from '../../data/taxonomy';
 import { Err, Loading, fmtDay, fmtTime, fmtWhen, useAsync } from './shared';
 import { AttemptView, PctBar, QuestionDetail, ScoreChip, StatusChip, answerText, band, correctText, fmtSecs } from './AttemptView';
@@ -120,8 +121,8 @@ function ChoiceStats({ q, item, names }) {
   const t = useT();
   const total = item.n || 1;
   const entries = q.type === 'spr'
-    ? Object.entries(item.choices).sort((x, y) => y[1] - x[1]).map(([k, v]) => ({ key: k, label: k, count: v, ok: isCorrect(q, k) }))
-    : q.choices.map((c, i) => ({ key: String(i), label: String.fromCharCode(65 + i), text: c, count: item.choices[String(i)] || 0, ok: i === Number(q.answer) }));
+    ? Object.entries(item.choices).sort((x, y) => y[1] - x[1]).map(([k, v]) => ({ key: k, label: k, count: v, ok: item.correctChoices?.includes(k) }))
+    : q.choices.map((c, i) => ({ key: String(i), label: String.fromCharCode(65 + i), text: c, count: item.choices[String(i)] || 0, ok: item.correctChoices?.includes(String(i)) }));
   if (q.type === 'spr' && !entries.some((e) => e.ok)) entries.unshift({ key: 'correct', label: String(q.answer), count: 0, ok: true });
   const whoChose = (key) => item.wrong.filter((w) => String(w.answer) === key).map((w) => names[w.id]).filter(Boolean);
   return (
@@ -273,6 +274,7 @@ export default function HomeworkReport({ gid, a, onClose, onChanged, onAssignSki
   const names = useMemo(() => Object.fromEntries((r?.students || []).map((s) => [s.id, s.name])), [r]);
   const s = r?.summary;
   const maxB = r ? Math.max(1, ...r.distribution) : 1;
+  useQuestions((r?.questions || []).map(q => q.qid));
   const hardest = r ? r.questions.filter((x) => x.n > 0).sort((x, y) => x.pct - y.pct).slice(0, 3) : [];
   const assignment = r?.assignment || a;
 

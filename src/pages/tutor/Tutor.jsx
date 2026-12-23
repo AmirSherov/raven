@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api';
 import { go } from '../../router';
 import { useT } from '../../i18n';
-import { useStore, updateProfile } from '../../store';
+import { useStore, useQuestions, updateProfile } from '../../store';
 import { Icon } from '../../components/Icons';
+import { filteredSet, launch, smartSet, startDiagnostic } from '../../practice';
+import { skillIndex } from '../../data/taxonomy';
 import { getQuestion } from '../../data/bank';
 import { questionToText } from '../../components/QuestionView';
 import ChatList from './ChatList';
@@ -116,7 +118,7 @@ function Message({ m, isLast, busy, onRegenerate, onZoom, onReuse, title }) {
 function QuestionCard({ qid }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const q = getQuestion(qid);
+  const [q] = useQuestions([qid]);
   if (!q) return null;
   return (
     <div className="tu-qcard">
@@ -145,7 +147,9 @@ function Tools({ send, onMistake, close }) {
 export default function Tutor({ id, query }) {
   const t = useT();
   const mistakes = useStore((s) => s.mistakes);
-  const latestMistake = useMemo(() => Object.entries(mistakes || {}).sort((a, b) => (b[1].at || 0) - (a[1].at || 0))[0], [mistakes]);
+  const learning = useStore(s => s.learning);
+  const latestMistake = learning.latestMistake;
+  const suggestion = learning.recommendation;
 
   const [chats, setChats] = useState(null);
   const [listQuery, setListQuery] = useState('');
@@ -373,6 +377,17 @@ export default function Tutor({ id, query }) {
   const noProviders = providers && providers.length === 0;
   const lastAssistant = messages.at(-1);
   const empty = !chat && !messages.length && !busy;
+  const focusName = t(skillIndex[suggestion.skill]?.name || 'Smart drill');
+  const personalized = {
+    diagnostic: [ru ? 'Начните с диагностики, чтобы определить свой уровень.' : 'Start with a diagnostic to find your baseline.',
+      t('Start diagnostic'), () => startDiagnostic(t('Diagnostic test'))],
+    review: [ru ? 'Ошибок для повторения сегодня — ' + learning.due.length : learning.due.length + ' missed questions are ready for review.',
+      t('Mistakes'), () => go('mistakes')],
+    skill: [focusName + ' · ' + learning.focus?.pct + '% · ' + (learning.focus?.attempted || 0) + ' ' + t.n(learning.focus?.attempted || 0, 'question'),
+      (ru ? 'Тренировка · ' : 'Practice · ') + suggestion.count, () => launch(focusName, filteredSet({ skill: suggestion.skill }, suggestion.count), { mode: 'skill' })],
+    smart: [learning.remaining ? (ru ? 'До дневной цели осталось ' : 'Left for your daily goal · ') + learning.remaining : (ru ? 'Дневная цель достигнута' : 'Daily goal reached'),
+      t('Smart drill'), () => launch(t('Smart drill'), smartSet(suggestion.count), { mode: 'smart' })],
+  }[suggestion.kind];
   const canSend = (text.trim() || images.length) && !busy && !noProviders && !loadingChat;
 
   return (
@@ -385,7 +400,7 @@ export default function Tutor({ id, query }) {
         <ChatList chats={chats} activeId={chat?.id} query={listQuery} onQuery={setListQuery} onNew={newChat} onOpen={(cid) => { setDrawer(false); go('tutor/' + cid); }}
           onRename={rename} onPin={pin} onDelete={remove} loading={!chats} />
       </Modal>
-      {toolsOpen && <Tools close={() => setToolsOpen(false)} send={send} onMistake={latestMistake && (() => askAboutQuestion(latestMistake[0], latestMistake[1].response))} />}
+      {toolsOpen && <Tools close={() => setToolsOpen(false)} send={send} onMistake={latestMistake && (() => askAboutQuestion(latestMistake, mistakes[latestMistake]?.response))} />}
 
       <section className={'tu-main' + (empty && !loadingChat ? ' tu-empty' : '')}>
         <header className="tu-head">
@@ -432,6 +447,12 @@ export default function Tutor({ id, query }) {
           {empty && !loadingChat && <div className="tu-welcome">
             <RavenAvatar />
             <h2>{ru ? 'Что разберём сегодня?' : 'What shall we study today?'}</h2>
+            {!text && <div className="tu-personal">
+              <span>{personalized[0]}</span>
+              <button className="btn btn-outline btn-sm" onClick={personalized[2]}>{personalized[1]} <Icon.arrow /></button>
+              {latestMistake && <button className="btn btn-ghost btn-sm" onClick={() => askAboutQuestion(latestMistake, mistakes[latestMistake]?.response)}>
+                {ru ? 'Разобрать последнюю ошибку' : 'Explain my last mistake'}</button>}
+            </div>}
           </div>}
           {error && <div className="tu-compose-error" role="alert">{error}<button onClick={() => setError('')} aria-label={t('Close')}>×</button></div>}
           <div className={`tu-compose ${busy ? 'busy' : ''}`}>

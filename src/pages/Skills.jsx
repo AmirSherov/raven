@@ -1,17 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useT } from '../i18n';
-import { useStore, skillStats } from '../store';
+import { useStore } from '../store';
 import { go } from '../router';
 import { Icon } from '../components/Icons';
 import Coach from '../components/Coach';
 import { subjects, subjectStats, strategies } from '../subjects';
 import { DOMAINS } from '../data/taxonomy';
-import { filteredQids, launch, smartQids } from '../practice';
+import { filteredSet, launch, smartSet } from '../practice';
 
 export default function Skills({ subjectId }) {
   const t = useT();
-  const attempts = useStore((s) => s.attempts);
-  const stats = useMemo(() => skillStats(attempts), [attempts]);
+  const report = useStore(s => s.learning.periods[0]);
+  const stats = report.skills;
   const subject = subjects.find((s) => s.id === subjectId) || subjects[0];
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -23,10 +23,10 @@ export default function Skills({ subjectId }) {
       && t(skill.name).toLowerCase().includes(search.trim().toLowerCase());
   };
   const domains = DOMAINS.filter((d) => subject.domains.includes(d.id));
-  const { skills, attempted, pct } = subjectStats(subject, stats);
-  const start = (skill) => {
-    const qids = skill ? filteredQids({ skill: skill.id }, count) : smartQids(count, { domains: subject.domains });
-    setError(!launch(t(skill?.name || subject.name), qids, { timed: false, mode: 'skill' }));
+  const { skills, attempted, pct } = subjectStats(subject, report.subjects);
+  const start = async (skill) => {
+    const qids = skill ? filteredSet({ skill: skill.id }, count) : smartSet(count, { domains: subject.domains });
+    setError(!await launch(t(skill?.name || subject.name), qids, { timed: false, mode: 'skill' }));
   };
 
   return <div className={'page skills-page ' + subject.id}>

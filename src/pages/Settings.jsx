@@ -206,6 +206,10 @@ export default function Settings() {
                   <select id="tutor-mode" className="select" value={p.tutorMode} onChange={e => change('tutorMode')(e.target.value)}>
                     {[['explain','Explain'],['hint','Hints only'],['check','Check my answer'],['similar','Similar practice']].map(([v,l]) => <option key={v} value={v}>{t(l)}</option>)}
                   </select></div>
+                <label className="field">
+                  <span><input type="checkbox" checked={!!p.tutorContext} onChange={e => change('tutorContext')(e.target.checked)} /> {ru ? 'Добавлять учебную сводку в чат AI Tutor' : 'Include a study summary in AI Tutor chats'}</span>
+                  <small className="muted">{ru ? 'Модель получит цель, срок до экзамена, статистику навыков и ближайшие задания. Имя, почта и заметки в сводку не входят.' : 'The model receives your goal, days to the exam, skill statistics and upcoming tasks. The summary excludes your name, email and notes.'}</small>
+                </label>
               </>}
               <div className="settings-row settings-save">
                 <span role="status" className="muted">{busy ? t('Saving…') : status === 'saved' ? (ru ? 'Изменения сохранены' : 'Changes saved') : dirty ? (ru ? 'Есть изменения' : 'Unsaved changes') : ''}</span>

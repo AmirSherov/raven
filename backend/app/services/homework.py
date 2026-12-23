@@ -206,7 +206,9 @@ def assignment_report(db: Session, g: Group, a: Assignment, basis: str = "best")
         q = qmeta.get(qid)
         common_wrong = None
         if q is not None:
-            wrong_counts = {k: v for k, v in pq["choices"].items() if not is_correct(q, k)}
+            pq["correctChoices"] = ([k for k in pq["choices"] if is_correct(q, k)]
+                                    if q.type == "spr" else [str(q.answer)])
+            wrong_counts = {k: v for k, v in pq["choices"].items() if k not in pq["correctChoices"]}
             if wrong_counts:
                 k = max(wrong_counts, key=wrong_counts.get)
                 common_wrong = {"answer": k, "count": wrong_counts[k]}

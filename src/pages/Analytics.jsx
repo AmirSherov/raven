@@ -1,12 +1,12 @@
 import { Pace } from '../components/PracticeInsights';
 import Coach from '../components/Coach';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { subjects, subjectStats } from '../subjects';
 import { go } from '../router';
-import { useStore, skillStats, estimateScore } from '../store';
+import { useStore } from '../store';
 import { useT } from '../i18n';
-import { DOMAINS } from '../data/taxonomy';
-import { filteredQids, launch } from '../practice';
+import { DOMAINS, skillIndex } from '../data/taxonomy';
+import { filteredSet, launch } from '../practice';
 import { LineChart, Radar, SkillBars } from '../components/Charts';
 
 
@@ -14,36 +14,21 @@ const SHORT = { info: 'Information & Ideas', craft: 'Craft & Structure', express
 
 export default function Analytics() {
   const t = useT();
-  const { attempts, sessions, profile } = useStore();
+  const { learning, profile } = useStore();
   const [range, setRange] = useState(0);
   const [series, setSeries] = useState('total');
-  const since = useMemo(() => range ? Date.now() - range * 86400000 : 0, [range]);
-  const st = useMemo(() => skillStats(Object.fromEntries(
-    Object.entries(attempts).filter(([, a]) => !since || a.lastAt >= since)
-  )), [attempts, since]);
-  const estimate = estimateScore(attempts, sessions);
-  const points = sessions.filter((s) => s.status === 'done' && s.finishedAt >= since && s.config.mode !== 'retry'
-    && s.qids.length >= 20 && s.score?.rw != null && s.score?.math != null)
-    .sort((a, b) => a.finishedAt - b.finishedAt)
-    .map((s) => ({ value: s.score[series], label: t.date(s.finishedAt, { month: 'short', day: 'numeric' }) }));
-  const summary = subjects.map((s) => ({ ...s, ...subjectStats(s, st) }));
-
-  const skillRows = (d) => d.skills.map((s) => {
-    const v = st[s.id];
-    return { id: s.id, name: s.name, n: v?.attempted || 0, pct: v?.attempted ? Math.round((v.correct / v.attempted) * 100) : null };
-  });
-  const domainPct = (d) => {
-    let a = 0, c = 0;
-    d.skills.forEach((s) => { if (st[s.id]) { a += st[s.id].attempted; c += st[s.id].correct; } });
-    return a ? Math.round((c / a) * 100) : null;
-  };
-  const axes = (section) => DOMAINS.filter((d) => d.section === section).map((d) => ({ short: t(SHORT[d.id]), value: domainPct(d) }));
-  const allSkills = DOMAINS.flatMap(skillRows).filter((r) => r.n >= 3);
-  const weak = allSkills.filter((r) => r.pct < 75).sort((a, b) => a.pct - b.pct).slice(0, 3);
-  const strong = [...allSkills].sort((a, b) => b.pct - a.pct).filter((r) => r.pct >= 75).slice(0, 3);
+  const report = learning.periods[range];
+  const estimate = learning.estimate;
+  const points = report.points.map(s => ({ value: s.score[series], label: t.date(s.at, { month: 'short', day: 'numeric' }) }));
+  const summary = subjects.map(s => ({ ...s, ...subjectStats(s, report.subjects) }));
+  const row = id => ({ id, name: skillIndex[id]?.name || id, n: report.skills[id]?.attempted || 0, pct: report.skills[id]?.pct ?? null });
+  const skillRows = d => d.skills.map(s => row(s.id));
+  const axes = section => DOMAINS.filter(d => d.section === section).map(d => ({ short: t(SHORT[d.id]), value: report.domains[d.id]?.pct ?? null }));
+  const weak = report.weak.map(row);
+  const strong = report.strong.map(row);
 
   const drill = (skill, name) => {
-    launch(t('{name} drill', { name: t(name) }), filteredQids({ skill }, 10), { mode: 'skill', timed: false });
+    launch(t('{name} drill', { name: t(name) }), filteredSet({ skill }, 10), { mode: 'skill', timed: false });
   };
 
   return (
@@ -73,7 +58,7 @@ export default function Analytics() {
           goal={series === 'total' ? profile.goal : null} goalLabel={t('Goal')} />
           : <button className="btn btn-outline" onClick={() => go('practice')}>{t('Take a test')}</button>}
       </div>
-      <Pace sessions={sessions} since={since} />
+      <Pace data={report.pace} />
       <div className="rv-subjects" style={{ margin: '16px 0' }}>
         {summary.map((s) => <button key={s.id} className={'card rv-subject ' + s.id} onClick={() => go('skills/' + s.id)}>
           <span className="grow"><b>{t(s.name)}</b><small>{s.attempted} {t.n(s.attempted, 'question')}</small></span>

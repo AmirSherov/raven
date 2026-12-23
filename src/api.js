@@ -43,6 +43,7 @@ function messageOf(body, status) {
 
 async function send(method, path, { body, form, token, signal } = {}) {
   const headers = {};
+  if (path === '/me/state' || path.startsWith('/plan')) headers['X-Timezone'] = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   if (path.startsWith('/auth/')) {
     headers['X-Raven-Session'] = 'cookie';
     if (location.protocol === 'https:') headers['X-Raven-Https'] = '1';

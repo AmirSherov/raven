@@ -184,3 +184,25 @@ def complete_from_session(db: Session, user: User, task_id, session_id: str, cor
         return
     t.status, t.session_id, t.done_at = "done", session_id, utcnow()
     t.result = {"correct": correct, "count": count}
+
+
+def dashboard(tasks, today):
+    """Calendar projection, including empty weeks and overdue workload."""
+    monday = today - timedelta(days=today.weekday())
+    last = max((task.day for task in tasks), default=monday)
+    weeks = []
+    for i in range(max(1, min(30, (last - monday).days // 7 + 1))):
+        start = monday + timedelta(days=i * 7)
+        end = start + timedelta(days=6)
+        items = [t for t in tasks if start <= t.day <= end]
+        done = [t for t in items if t.status == "done"]
+        weeks.append({
+            "i": i, "from": start.isoformat(), "to": end.isoformat(), "ids": [t.id for t in items],
+            "done": len(done), "pct": int(100 * len(done) / len(items) + .5) if items else 0,
+            "questions": sum(t.count for t in items), "minutes": sum(t.minutes for t in items),
+            "answered": sum((t.result or {}).get("count", t.count) for t in done),
+        })
+    missed = sum(t.status == "missed" and t.day >= today - timedelta(days=7) for t in tasks)
+    focus = next((t.id for t in tasks if t.status == "todo" and t.day >= today), None)
+    return dict(weeks=weeks, focus=focus, missed=missed,
+                health="Recovery mode" if missed >= 4 else "Slightly behind" if missed else "On track")

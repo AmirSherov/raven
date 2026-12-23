@@ -1,7 +1,8 @@
 // Shared pieces for reviewing homework work: status / score chips, one question in full, and a whole attempt answer by answer.
 import { useMemo, useState } from 'react';
 import { useT } from '../../i18n';
-import { getQuestion, isCorrect } from '../../data/bank';
+import { useQuestions } from '../../store';
+import { getQuestion } from '../../data/bank';
 import { skillIndex } from '../../data/taxonomy';
 import { Passage, Choices, Explanation } from '../../components/QuestionView';
 import { Icon } from '../../components/Icons';
@@ -58,7 +59,7 @@ export function PctBar({ value, width = 120 }) {
 /** One question in full: passage, prompt, choices with the student's answer marked, and (if allowed) the explanation. */
 export function QuestionDetail({ qid, answer, reveal = true, children, showAnswer = true }) {
   const t = useT();
-  const q = getQuestion(qid);
+  const [q] = useQuestions([qid]);
   if (!q) return <div className="muted">{t('This question is no longer in the bank.')} (#{qid})</div>;
   return (
     <div className="q-detail">
@@ -79,12 +80,13 @@ export function AttemptView({ attempt, reveal = true, classAvg }) {
   const t = useT();
   const [filter, setFilter] = useState('all');
   const [open, setOpen] = useState(null);
+  const loaded = useQuestions((attempt.answers || []).map(x => x.q));
   const rows = useMemo(() => (attempt.answers || []).map((x, i) => {
     const q = getQuestion(x.q);
     const blank = x.a == null || x.a === '';
-    const ok = x.ok ?? (reveal && q ? isCorrect(q, x.a) : null);
+    const ok = reveal ? (x.ok ?? null) : null;
     return { ...x, qid: x.q, i, q, blank, ok };
-  }), [attempt, reveal]);
+  }), [attempt, reveal, loaded.length]);
   const times = rows.filter((r) => r.t > 0).map((r) => r.t);
   const avg = times.length ? times.reduce((a, b) => a + b, 0) / times.length : null;
   const wrong = rows.filter((r) => r.ok === false && !r.blank).length;

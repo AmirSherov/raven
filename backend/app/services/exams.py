@@ -384,7 +384,7 @@ def check_lock(token, path):
             return
         advance(db, e)
         if p.status in ACTIVE and e.status in LIVE:
-            sensitive = path == "/api/questions" or path.startswith("/api/tutor")
+            sensitive = path.startswith("/api/questions") or path.startswith("/api/tutor")
             kind = "blocked_sensitive" if sensitive and e.rules["preset"] == "strict" else "blocked_request"
             violation(db, e, p, kind, path[:240])
             db.commit()

@@ -160,6 +160,7 @@ def _answer_stream(user_id: int, chat_id: int, mid: int, mode: str, lang: str, p
                                 .order_by(TutorChatMessage.id.desc()).limit(6)).all()
             sets = [card["ids"] for batch in recent for card in reversed(batch or []) if card.get("ids")]
             question = store.question_context(db, chat, user, mode)
+            summary = store.student_context(db, user) if user.profile.tutor_context else None
         if not turns or turns[-1].role != "user":
             return
         last = turns[-1]
@@ -176,7 +177,7 @@ def _answer_stream(user_id: int, chat_id: int, mid: int, mode: str, lang: str, p
                 for card in cards:
                     yield _sse({"type": "step", "name": "tool", "tool": card["name"]})
             else:
-                system = agent.system_prompt(ai.build_system(mode, lang, [question, rules]), skills, sets)
+                system = agent.system_prompt(ai.build_system(mode, lang, [question, summary, rules]), skills, sets)
                 final, live, sent, blocked = None, "", 0, False
                 guard = ai.build_system(mode, lang) + rules
                 async for ev in agent.run(turns, system, provider, practice_session, user_id, mode, skills, set(), lang):

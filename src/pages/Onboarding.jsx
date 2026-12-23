@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useStore, updateProfile, daysUntil, flushWrites } from '../store';
+import { useEffect, useState } from 'react';
+import { useStore, updateProfile, daysUntil, flushWrites, saveSettings } from '../store';
 import { useT } from '../i18n';
 import { go } from '../router';
 import { Icon } from '../components/Icons';
-import { getQuestion, isCorrect } from '../data/bank';
+
 import { DOMAINS } from '../data/taxonomy';
 import PlanForm, { PLAN_DEFAULTS, upcomingSatDates } from '../components/PlanForm';
 import { startDiagnostic } from '../practice';
@@ -40,19 +40,15 @@ function Steps({ step }) {
 function DiagnosticResult({ session }) {
   const t = useT();
   const sc = session.score;
-  const rows = useMemo(() => session.qids.map((id) => getQuestion(id)).filter(Boolean), [session]);
-  const byDomain = DOMAINS.map((d) => {
-    const qs = rows.filter((q) => q.domain === d.id);
-    return { d, n: qs.length, c: qs.filter((q) => isCorrect(q, session.answers[q.id])).length };
-  }).filter((x) => x.n);
-  const low = Math.max(400, sc.total - 110), high = Math.min(1600, sc.total + 110);
+  const byDomain = DOMAINS.map(d => ({ d, n: session.domainSummary[d.id]?.total, c: session.domainSummary[d.id]?.correct })).filter(x => x.n);
+  const { low, high } = session.diagnostic;
   return (
     <div style={{ display: 'grid', gap: 18 }}>
       <div className="ob-score">
         <div>
           <div className="stat-label">{t('Your starting estimate')}</div>
           <div className="estimate"><b>{sc.total}</b><span>{low}–{high}</span></div>
-          <div className="muted" style={{ marginTop: 6 }}>{t('≈ {p} percentile · {c} of {n} correct', { p: ordinal(t, percentileOf(sc.total)), c: sc.correct, n: sc.count })}</div>
+          <div className="muted" style={{ marginTop: 6 }}>{t('≈ {p} percentile · {c} of {n} correct', { p: ordinal(t, session.diagnostic.percentile), c: sc.correct, n: sc.count })}</div>
         </div>
         <div className="split" style={{ marginTop: 0, minWidth: 240 }}>
           <div><small>{t('Reading & Writing')}</small><b>{sc.rw ?? '—'}</b></div>
@@ -81,7 +77,7 @@ export default function Onboarding() {
   const sessions = useStore((s) => s.sessions);
   const draft = profile.onboardingDraft || {};
   const diag = sessions.find((x) => x.id === draft.diagnosticId) || sessions.filter((x) => x.config.mode === 'diagnostic').sort((a, b) => b.startedAt - a.startedAt)[0];
-  const diagDone = diag?.status === 'done' && diag.score;
+  const diagDone = diag?.status === 'done' && diag.score && diag.diagnostic;
   const [step, setStep] = useState(diagDone ? 3 : draft.step || 0);
   const [goal, setGoal] = useState(draft.goal || profile.goal || 1400);
   const [exam, setExam] = useState(draft.exam ?? profile.examDate ?? '');
@@ -98,8 +94,8 @@ export default function Onboarding() {
     if (step === 0) updateProfile({ goal, ...(exam ? { examDate: exam } : {}) });
     setStep(step + 1);
   };
-  const runDiagnostic = () => {
-    const ok = startDiagnostic(t('Diagnostic test'));
+  const runDiagnostic = async () => {
+    const ok = await startDiagnostic(t('Diagnostic test'));
     if (!ok) setErr(t('No questions match these filters.'));
   };
   const finish = async (withPlan) => {
@@ -107,13 +103,12 @@ export default function Onboarding() {
     try {
       await flushWrites();
       if (withPlan) await savePlan(plan);
-      updateProfile({ onboarded: true, onboardingDraft: null });
-      await flushWrites();
+      await saveSettings({ onboarded: true, onboardingDraft: null });
 
       go(withPlan ? 'plan' : 'dashboard');
     } catch (e) { setErr(e.message); setBusy(false); }
   };
-  const skip = async () => { updateProfile({ onboarded: true, onboardingDraft: null }); await flushWrites(); go('dashboard'); };
+  const skip = () => finish(false);
 
   return (
     <div className="ob">

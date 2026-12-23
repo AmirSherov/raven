@@ -30,13 +30,27 @@ def question_to_client(q: Question) -> dict:
     return out
 
 
-def bank_payload(db: Session) -> tuple[bytes, str]:
+def _snapshot(db: Session) -> dict:
     """All active questions as JSON bytes + ETag. Rebuilt only when the question table changes."""
     count, last = db.execute(select(func.count(Question.id), func.max(Question.updated_at)).where(Question.is_active, Question.exam_only.is_not(True))).one()
     stamp = (count, last.isoformat() if last else None)
     with _lock:
         if _cache["stamp"] != stamp:
             rows = db.scalars(select(Question).where(Question.is_active, Question.exam_only.is_not(True)).order_by(Question.skill_id, Question.number, Question.id)).all()
-            body = json.dumps({"questions": [question_to_client(q) for q in rows]}, separators=(",", ":"), ensure_ascii=False).encode()
-            _cache.update(stamp=stamp, body=body, etag='"' + hashlib.sha1(body).hexdigest()[:20] + '"')
-        return _cache["body"], _cache["etag"]
+            from .practice import numbered_forms
+            bank = {q.id: question_to_client(q) for q in rows}
+            forms = numbered_forms(bank)
+            body = json.dumps({"questions": list(bank.values())}, separators=(",", ":"), ensure_ascii=False).encode()
+            _cache.update(stamp=stamp, body=body, bank=bank, forms=forms, etag='"' + hashlib.sha1(body).hexdigest()[:20] + '"')
+        return _cache.copy()
+
+
+def bank_payload(db: Session) -> tuple[bytes, str]:
+    data = _snapshot(db)
+    return data["body"], data["etag"]
+
+
+def catalog(db: Session):
+    # Read-only shared snapshot, invalidated together with the question bank ETag.
+    data = _snapshot(db)
+    return data["bank"], data["forms"]

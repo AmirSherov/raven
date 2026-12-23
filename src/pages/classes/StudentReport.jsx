@@ -5,6 +5,7 @@ import Avatar from '../../components/Avatar';
 import { Modal } from '../../components/Modal';
 import { Heatmap, LineChart, SkillBars } from '../../components/Charts';
 import { DOMAINS, skillIndex } from '../../data/taxonomy';
+import { useQuestions } from '../../store';
 import { getQuestion } from '../../data/bank';
 import { Err, Loading, fmtWhen, useAsync } from './shared';
 import { QuestionDetail, ScoreChip, StatusChip, answerText, correctText, fmtSecs } from './AttemptView';
@@ -15,6 +16,7 @@ const pct = (sc) => (sc && sc.count ? Math.round((100 * (sc.correct || 0)) / sc.
 
 // Questions the student got wrong in homework, grouped by skill, each one openable in full.
 function HomeworkMistakes({ items, onAssign }) {
+  useQuestions(items.map(x => x.qid));
   const t = useT();
   const [open, setOpen] = useState(null);
   const [skill, setSkill] = useState('');

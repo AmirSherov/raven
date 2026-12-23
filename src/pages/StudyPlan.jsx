@@ -1,8 +1,8 @@
 import { subjects } from '../subjects';
 import { skillIndex } from '../data/taxonomy';
 import Coach from '../components/Coach';
-import { useEffect, useMemo, useState } from 'react';
-import { useStore, daysUntil, updateProfile } from '../store';
+import { useEffect, useState } from 'react';
+import { useStore, saveSettings } from '../store';
 import { useT } from '../i18n';
 import { Icon } from '../components/Icons';
 import { Modal, confirmDialog } from '../components/Modal';
@@ -13,7 +13,7 @@ import { notificationsSupported, notificationPermission, askNotifications } from
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const fromIso = (s) => new Date(s + 'T00:00:00');
-const mondayOf = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 
 export function TaskRow({ task, compact }) {
@@ -58,7 +58,7 @@ function Settings({ initial, onClose }) {
   const save = async () => {
     setBusy(true); setErr('');
     try {
-      if (exam && exam !== profile.examDate) { updateProfile({ examDate: exam }); await new Promise((r) => setTimeout(r, 700)); }
+      if (exam && exam !== profile.examDate) { await saveSettings({ examDate: exam }); }
       await savePlan(v); onClose();
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -103,6 +103,7 @@ function Create() {
 export default function StudyPlan() {
   const t = useT();
   const profile = useStore((s) => s.profile);
+  const days = useStore(s => s.learning.daysLeft);
   const { data, error } = usePlan();
   const [settings, setSettings] = useState(false);
   const [week, setWeek] = useState(null);
@@ -112,33 +113,16 @@ export default function StudyPlan() {
 
   const today = todayIso();
   const tasks = data?.tasks || [];
-  const startMonday = mondayOf(new Date());
-  const weeks = useMemo(() => {
-    const last = tasks.length ? fromIso(tasks[tasks.length - 1].day) : addDays(startMonday, 6);
-    const n = Math.max(1, Math.ceil((mondayOf(last) - startMonday) / (7 * 86400000)) + 1);
-    return Array.from({ length: Math.min(n, 30) }, (_, i) => {
-      const from = addDays(startMonday, i * 7), to = addDays(from, 6);
-      const ts = tasks.filter((x) => x.day >= iso(from) && x.day <= iso(to));
-      const done = ts.filter((x) => x.status === 'done').length;
-      return { i, from, to, ts, pct: ts.length ? Math.round((done / ts.length) * 100) : 0 };
-    });
-  }, [tasks]); // eslint-disable-line react-hooks/exhaustive-deps
-
   if (!data) return <div className="page"><div className="skeleton" style={{ height: 180 }} />{error && <div className="form-error">{error}</div>}</div>;
   if (!data.settings) return <Create />;
-
-  const firstOpen = weeks.findIndex((x) => x.ts.some((y) => y.day >= today));
-  const wi = week ?? Math.max(0, firstOpen);
-  const w = weeks[Math.min(wi, weeks.length - 1)];
-  const todayTasks = tasks.filter((x) => x.day === today);
-  const focus = todayTasks.find((x) => x.status === 'todo') || tasks.find((x) => x.day >= today && x.status === 'todo');
+  const byId = new Map(tasks.map(task => [task.id, task]));
+  const { missed, health, focus: focusId } = data.summary;
+  const weeks = data.summary.weeks.map(x => ({ ...x, from: fromIso(x.from), to: fromIso(x.to), ts: x.ids.map(id => byId.get(id)) }));
+  const wi = Math.min(week ?? 0, weeks.length - 1);
+  const w = weeks[wi];
+  const focus = byId.get(focusId);
   const thisWeek = weeks[0];
-  const weekQ = thisWeek.ts.reduce((a, x) => a + x.count, 0);
-  const weekDoneQ = thisWeek.ts.filter((x) => x.status === 'done').reduce((a, x) => a + (x.result?.count || x.count), 0);
-  const weekMin = thisWeek.ts.reduce((a, x) => a + x.minutes, 0);
-  const missed = tasks.filter((x) => x.status === 'missed' && x.day >= iso(addDays(new Date(), -7))).length;
-  const health = missed >= 4 ? 'Recovery mode' : missed >= 1 ? 'Slightly behind' : 'On track';
-  const days = daysUntil(profile.examDate);
+  const { questions: weekQ, answered: weekDoneQ, minutes: weekMin } = thisWeek;
   const byDay = {};
   for (const x of w.ts) (byDay[x.day] = byDay[x.day] || []).push(x);
   const dayKeys = Array.from({ length: 7 }, (_, i) => iso(addDays(w.from, i)));
@@ -167,7 +151,7 @@ export default function StudyPlan() {
           </> : <h2 className="focus-title">{t('All done for today')}</h2>}
         </div>
         {focus && <button className="btn btn-primary btn-lg" onClick={() => startTask(focus, t)}>{t(focus.kind === 'test' ? 'Open practice test' : 'Start session')} <Icon.arrow /></button>}
-        <div className="focus-foot"><b>{t('This week')}</b> · {t('{q} questions answered · {n} tasks done', { q: weekDoneQ, n: thisWeek.ts.filter((x) => x.status === 'done').length })}</div>
+        <div className="focus-foot"><b>{t('This week')}</b> · {t('{q} questions answered · {n} tasks done', { q: weekDoneQ, n: thisWeek.done })}</div>
       </div>
 
       {notificationsSupported() && perm === 'default' && data.settings.reminderTime && (
@@ -194,7 +178,7 @@ export default function StudyPlan() {
             </div>
           </div>
           <div className="progress" style={{ margin: '4px 0 6px' }}><span style={{ width: `${w.pct}%` }} /></div>
-          <div className="muted" style={{ textAlign: 'right', fontSize: 13 }}>{t('{a} of {b} tasks · {q} questions', { a: w.ts.filter((x) => x.status === 'done').length, b: w.ts.length, q: w.ts.reduce((a, x) => a + x.count, 0) })}</div>
+          <div className="muted" style={{ textAlign: 'right', fontSize: 13 }}>{t('{a} of {b} tasks · {q} questions', { a: w.done, b: w.ts.length, q: w.questions })}</div>
           <div className="week-tabs" role="tablist">
             {weeks.map((x) => (
               <button key={x.i} role="tab" aria-selected={x.i === wi} className={x.i === wi ? 'on' : ''} onClick={() => setWeek(x.i)}>

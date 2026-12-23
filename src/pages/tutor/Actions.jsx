@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useT } from '../../i18n';
 import { go } from '../../router';
-import { getQuestion } from '../../data/bank';
+
 import { skillIndex } from '../../data/taxonomy';
 import { Icon } from '../../components/Icons';
 import { Modal } from '../../components/Modal';
@@ -9,9 +9,9 @@ import PlanForm from '../../components/PlanForm';
 import BookmarkButton from '../../components/Bookmark';
 import { questionToText } from '../../components/QuestionView';
 import { savePlan, startTask, usePlan } from '../../planState';
-import { launch, startDiagnostic } from '../../practice';
-import { buildTest, PRESETS } from '../Practice';
-import { useStore } from '../../store';
+import { launch, testSet, startDiagnostic } from '../../practice';
+import { PRESETS } from '../Practice';
+import { useStore, useQuestions } from '../../store';
 
 export function shortcuts(ru) {
   return [
@@ -108,7 +108,7 @@ function TestChoice({ preset }) {
   function start() {
     if (!test) return startDiagnostic(title);
     const cfg = { ...test.cfg, level: 'all', source: 'all', region: 'all', timed: true };
-    if (!launch(title, buildTest(cfg), cfg)) go('practice');
+    return launch(title, testSet(cfg), cfg);
   }
   return <div className="tu-result-line">
     <div><strong>{title}</strong><small>{test ? t(test.desc) : t.lang === 'ru' ? '20 заданий · 30 мин' : '20 questions · 30 min'}</small></div>
@@ -119,7 +119,7 @@ function TestChoice({ preset }) {
 function SetCard({ card }) {
   const t = useT();
   const ru = t.lang === 'ru';
-  const qs = card.ids.map(getQuestion).filter(Boolean);
+  const qs = useQuestions(card.ids);
   const title = t(card.skill || ({ saved: 'Saved questions', mistakes: 'Mistakes', questions: 'Skill practice' })[card.name]);
   if (!qs.length) return <button className="btn btn-outline btn-sm" onClick={() => go('bank')}>{t('Question Bank')} <Icon.arrow /></button>;
   return <>

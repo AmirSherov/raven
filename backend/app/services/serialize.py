@@ -2,9 +2,12 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from ..models import ActivityDay, Attempt, Bookmark, Mistake, TestSession, User
+from ..models import Assignment, ActivityDay, Attempt, Bookmark, Mistake, TestSession, User
 from ..schemas.auth import ProfileOut, UserOut
 from ..schemas.base import ms
+from .questions import catalog
+from .homework import reveal_answers
+from .learning import overview, session_metrics
 
 SESSION_LIMIT = 200
 
@@ -16,7 +19,7 @@ def user_out(user: User) -> dict:
         avatar_url=f"/media/avatars/{user.avatar}" if user.avatar else None,
         created_at=user.created_at,
         profile=ProfileOut(goal=p.goal, exam_date=p.exam_date, region=p.region, lang=p.lang, theme=p.theme,
-                           tutor_mode=p.tutor_mode or "explain", tutor_provider=p.tutor_provider,
+                           score_collapsed=bool(p.score_collapsed), tutor_context=bool(p.tutor_context), tutor_mode=p.tutor_mode or "explain", tutor_provider=p.tutor_provider,
                            onboarding_draft=p.onboarding_draft, daily_goal=p.daily_goal or 20, onboarded=p.onboarded_at is not None),
     ).model_dump(by_alias=True, mode="json")
 
@@ -35,7 +38,28 @@ def session_out(s: TestSession) -> dict:
     }
 
 
-def full_state(db: Session, user: User) -> dict:
+def apply_reveal_policy(db, sessions):
+    """Re-evaluate teacher settings at read time, including due-date releases."""
+    homework = [s for s in sessions if s["config"].get("mode") == "homework"]
+    aids = {s["config"].get("assignmentId") for s in homework if type(s["config"].get("assignmentId")) is int}
+    visible = {a.id for a in db.scalars(select(Assignment).where(Assignment.id.in_(aids))) if reveal_answers(a)} if aids else set()
+    for session in homework:
+        aid = session["config"].get("assignmentId")
+        reveal = type(aid) is int and aid in visible
+        session["config"] = dict(session["config"], reveal=reveal)
+        if not reveal:
+            session["score"] = None
+
+
+def session_detail(db, s):
+    data = session_out(s)
+    apply_reveal_policy(db, [data])
+    bank, _ = catalog(db)
+    session_metrics(data, bank)
+    return data
+
+
+def full_state(db: Session, user: User, zone="UTC") -> dict:
     attempts = {
         a.question_id: {"count": a.count, "correctCount": a.correct_count, "last": a.last_correct, "lastAt": ms(a.last_at)}
         for a in db.scalars(select(Attempt).where(Attempt.user_id == user.id))
@@ -61,7 +85,12 @@ def full_state(db: Session, user: User) -> dict:
         select(TestSession).options(selectinload(TestSession.items)).where(TestSession.user_id == user.id).order_by(TestSession.updated_at.desc()).limit(SESSION_LIMIT)
     ).unique().all()
     bookmarks = {b.question_id: {"note": b.note, "at": ms(b.created_at)} for b in db.scalars(select(Bookmark).where(Bookmark.user_id == user.id))}
-    return {
+    state = {
         "user": user_out(user), "attempts": attempts, "bookmarks": bookmarks, "mistakes": mistakes, "activity": activity,
         "sessions": [session_out(s) for s in sessions],
     }
+    apply_reveal_policy(db, state["sessions"])
+    bank, forms = catalog(db)
+    state["learning"] = overview(state, bank, zone)
+    state["learning"]["formCount"] = len(forms)
+    return state

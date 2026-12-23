@@ -11,34 +11,8 @@ import { useT } from '../i18n';
 import { Modal } from '../components/Modal';
 import { DesmosPanel, ReferenceSheet } from '../components/SatTools';
 
-const MOD_SIZE = { rw: 27, math: 22 };
-const MOD_MIN = { rw: 32, math: 35 };
 const BREAK_MIN = 10;
 
-/** Full/half tests and the diagnostic run like Bluebook: timed modules per section, no going back to a finished module. */
-export function modulesOf(session) {
-  const c = session.config;
-  if (!(c.section === 'full' || c.mode === 'diagnostic')) return null;
-  const mods = [];
-  let i = 0;
-  const qs = session.qids.map((id) => getQuestion(id)?.section || 'rw');
-  while (i < qs.length) {
-    const sec = qs[i];
-    let j = i;
-    while (j < qs.length && qs[j] === sec) j++;
-    const n = j - i;
-    const chunks = Math.max(1, Math.round(n / MOD_SIZE[sec]));
-    const size = Math.ceil(n / chunks);
-    for (let k = 0; k < chunks; k++) {
-      const a = i + k * size, b = Math.min(j, a + size);
-      if (a < b) mods.push({ section: sec, start: a, end: b, minutes: Math.max(5, Math.round((MOD_MIN[sec] * (b - a)) / MOD_SIZE[sec])) });
-    }
-    i = j;
-  }
-  let secNo = 0, modNo = 0, prev = null;
-  for (const m of mods) { if (m.section !== prev) { secNo += 1; modNo = 0; prev = m.section; } modNo += 1; m.sectionNo = secNo; m.moduleNo = modNo; }
-  return mods;
-}
 const fmtTime = (s) => {
   s = Math.max(0, Math.floor(s));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
@@ -59,7 +33,7 @@ function PracticeRunner({ id }) {
   const [hideTimer, setHideTimer] = useState(false);
   const elapsedRef = useRef(session?.elapsed || 0);
   const [, tick] = useState(0);
-  const mods = session ? modulesOf(session) : null;
+  const mods = session?.modules || null;
   const [submission, setSubmission] = useState('');
   const submitting = useRef(false);
   const modRef = useRef(session?.moduleState || { m: 0, el: 0 }); // { m: module index, el: seconds used in it, brk: break seconds left | undefined, review: bool }

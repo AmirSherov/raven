@@ -23,6 +23,8 @@ class ProfileOut(CamelModel):
     lang: str
     theme: str | None
     daily_goal: int = 20
+    score_collapsed: bool = False
+    tutor_context: bool = False
     tutor_mode: str = "explain"
     tutor_provider: str | None = None
     onboarding_draft: OnboardingDraft | None = None
@@ -90,6 +92,8 @@ class ProfileUpdate(CamelModel):
     lang: Literal["en", "ru"] | None = None
     theme: Literal["light", "dark"] | None = None
     daily_goal: int | None = Field(default=None, ge=5, le=200)
+    score_collapsed: bool | None = None
+    tutor_context: bool | None = None
     tutor_mode: Literal["hint", "explain", "check", "similar"] | None = None
     tutor_provider: str | None = Field(default=None, max_length=24, pattern=r"^[a-z0-9_-]+$")
     onboarding_draft: OnboardingDraft | None = None

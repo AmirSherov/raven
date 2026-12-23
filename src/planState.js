@@ -2,9 +2,9 @@
 import { useSyncExternalStore } from 'react';
 import { api } from './api';
 import { getState } from './store';
-import { filteredQids, launch, minutesFor, smartQids } from './practice';
+import { filteredSet, launch, smartSet, testSet } from './practice';
 import { startSecondChance } from './pages/Results';
-import { buildTest } from './pages/Practice';
+
 
 let state = { data: null, at: 0, error: '' };
 const listeners = new Set();
@@ -28,8 +28,8 @@ export async function rebuildPlan() {
 }
 export async function deletePlan() { await api.del('/plan'); state = { data: { settings: null, tasks: [] }, at: Date.now(), error: '' }; emit(); }
 export async function setTaskStatus(id, status) {
-  const t = await api.patch(`/plan/tasks/${id}`, { status });
-  if (state.data) { state = { ...state, data: { ...state.data, tasks: state.data.tasks.map((x) => (x.id === id ? t : x)) } }; emit(); }
+  await api.patch(`/plan/tasks/${id}`, { status });
+  await refreshPlan(true);
 }
 export const clearPlan = () => { state = { data: null, at: 0, error: '' }; emit(); };
 export const usePlan = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => state);
@@ -41,14 +41,13 @@ export const tasksOn = (data, day) => (data?.tasks || []).filter((t) => t.day ==
 export function startTask(task, t) {
   const extra = { planTaskId: task.id };
   if (task.kind === 'skill') {
-    const qids = filteredQids({ skill: task.skill, difficulty: task.difficulty || 'all' }, task.count);
-    const fallback = qids.length >= Math.min(5, task.count) ? qids : filteredQids({ skill: task.skill }, task.count);
-    return launch(t(task.title), fallback, { ...extra, mode: 'plan', minutes: minutesFor(fallback) });
+    const set = filteredSet({ skill: task.skill, difficulty: task.difficulty || 'all' }, task.count, true);
+    return launch(t(task.title), set, { ...extra, mode: 'plan', autoMinutes: true });
   }
   if (task.kind === 'review') {
     const { mistakes } = getState();
     const ids = Object.entries(mistakes).sort((a, b) => a[1].at - b[1].at).slice(0, task.count).map(([q]) => q);
-    if (!ids.length) return launch(t('Smart drill'), smartQids(10), { ...extra, mode: 'smart' });
+    if (!ids.length) return launch(t('Smart drill'), smartSet(10), { ...extra, mode: 'smart' });
     startSecondChance(ids, Object.fromEntries(ids.map((q) => [q, mistakes[q]?.response ?? null])), t('Mistake review'), extra);
     return true;
   }
@@ -56,8 +55,7 @@ export function startTask(task, t) {
     const full = task.count >= 90;
     const cfg = full ? { section: 'full', rwCount: 54, mathCount: 44, minutes: 134 } : { section: 'full', rwCount: 27, mathCount: 22, minutes: 67 };
     const run = { ...cfg, level: 'all', source: 'all', region: getState().profile.region || 'all', timed: true, title: t(task.title) };
-    return launch(t(task.title), buildTest(run), { ...run, ...extra });
+    return launch(t(task.title), testSet(run), { ...run, ...extra });
   }
-  const qids = smartQids(task.count || 10);
-  return launch(t(task.title), qids, { ...extra, mode: 'smart', minutes: minutesFor(qids) });
+  return launch(t(task.title), smartSet(task.count || 10), { ...extra, mode: 'smart', autoMinutes: true });
 }

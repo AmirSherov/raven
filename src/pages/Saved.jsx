@@ -6,7 +6,7 @@ import { getQuestion } from '../data/bank';
 import { DOMAINS, skillIndex } from '../data/taxonomy';
 import { Icon } from '../components/Icons';
 import { Passage, Choices, Explanation, QuestionMeta } from '../components/QuestionView';
-import { launch, minutesFor } from '../practice';
+import { launch } from '../practice';
 
 function SavedItem({ q, note, open, onToggle }) {
   const t = useT();
@@ -62,7 +62,7 @@ export default function Saved() {
 
   const practiceAll = () => {
     const qids = items.slice(0, 30).map((x) => x.q.id);
-    launch(t('Saved questions · {n} {q}', { n: qids.length, q: t.n(qids.length, 'question') }), qids, { mode: 'saved', minutes: minutesFor(qids) });
+    launch(t('Saved questions · {n} {q}', { n: qids.length, q: t.n(qids.length, 'question') }), qids, { mode: 'saved', autoMinutes: true });
   };
 
   return (
